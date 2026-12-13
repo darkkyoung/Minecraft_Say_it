@@ -26,7 +26,7 @@ final class ChallengeMenu {
             line(p,"§f특수 블록 보호 (블록 엔티티)");
             p.sendSystemMessage(button("ON","protect-on",s.protect).append(button("OFF","protect-off",!s.protect)));
             line(p,"§7보호 OFF: 상자 등 내부 데이터 손실 가능. 일부 기술 블록은 항상 보호.");
-            line(p,"§c시작 시 모험 모드로 변경하고 소지품(방어구·보조 손 포함)을 모두 삭제합니다.");
+            line(p,"§c카운트다운 중 모험 모드, 시작 시 서바이벌 전환 및 소지품(방어구·보조 손 포함) 삭제.");
             p.sendSystemMessage(button("설정 완료 · 시작","confirm",true).append(button("취소","cancel",false)));
         }else if(s.running()){
             line(p,"§a§l[ Say It! · 진행 중 ]");

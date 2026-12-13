@@ -111,13 +111,15 @@ public class SayItClientTest implements FabricClientGameTest {
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
                 if(player.getInventory().isEmpty()) throw new AssertionError("inventory cleared before countdown completed");
+                if(player.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE)
+                    throw new AssertionError("countdown must use adventure mode");
             });
             context.waitTicks(70);
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
-                if(player.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE || !player.getInventory().isEmpty()
+                if(player.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL || !player.getInventory().isEmpty()
                     || !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty())
-                    throw new AssertionError("challenge start must clear inventory and set adventure mode");
+                    throw new AssertionError("challenge start must clear inventory and set survival mode");
             });
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
