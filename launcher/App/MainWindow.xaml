@@ -1,75 +1,117 @@
 <Window x:Class="SayIt.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Say It!   /   설치 및 업데이트" Width="698" Height="680" MinHeight="500" MinWidth="590"
- Background="#10151E" Foreground="#F4F8FC" FontFamily="Malgun Gothic" FontSize="14"
- UseLayoutRounding="True" WindowStartupLocation="CenterScreen" Loaded="Start" Closing="OnClosing">
+ Title="Say It! · 설치 및 업데이트" Icon="Assets/sayit.ico"
+ Width="760" Height="716" MinWidth="540" MinHeight="420"
+ Background="{DynamicResource PageBrush}" Foreground="{DynamicResource TextBrush}"
+ FontFamily="Malgun Gothic" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True"
+ TextOptions.TextFormattingMode="Display" WindowStartupLocation="CenterScreen" Loaded="Start" Closing="OnClosing">
  <Window.Resources>
-  <Style TargetType="Button">
-   <Setter Property="Background" Value="#303E51"/><Setter Property="Foreground" Value="#F5F8FF"/>
-   <Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="16,10"/>
-   <Setter Property="FontWeight" Value="SemiBold"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="Chrome" CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.82"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value="0.48"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.65"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
-  <Style x:Key="Label" TargetType="TextBlock">
-   <Setter Property="Foreground" Value="#ABC0D5"/><Setter Property="FontSize" Value="13"/>
-   <Setter Property="Margin" Value="0,0,0,9"/><Setter Property="FontWeight" Value="Bold"/>
-  </Style>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Themes/Controls.xaml"/>
+   </ResourceDictionary.MergedDictionaries>
+   <Style x:Key="SectionHeading" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="15"/>
+   </Style>
+   <Style x:Key="Muted" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontSize" Value="12"/>
+   </Style>
+  </ResourceDictionary>
  </Window.Resources>
- <ScrollViewer VerticalScrollBarVisibility="Auto">
-  <StackPanel Margin="32,26,32,26">
-   <Grid Margin="0,0,0,22">
-    <StackPanel>
-     <TextBlock Foreground="#69E5CB" FontWeight="Bold" FontFamily="Segoe UI" FontSize="12" Text="MINECRAFT   /   JAVA EDITION"/>
-     <TextBlock FontFamily="Segoe UI Black" FontSize="47" Text="SAY IT!" Margin="-1,0,0,0"/>
-     <TextBlock Foreground="#BED0DE" Text="말한 블록이 내 주변에서 사라집니다. 기본 범위 48³."/>
+ <DockPanel LastChildFill="True">
+  <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+   <Grid Margin="26,9">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+     <Image Width="32" Height="32" Source="Assets/sayit-profile.png"/>
+     <TextBlock Margin="9,0,0,0" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="17" FontWeight="Bold" Text="Say It!"/>
+     <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" Text="설치 및 업데이트"/>
     </StackPanel>
-    <Viewbox Width="156" Height="96" HorizontalAlignment="Right">
-     <Canvas Width="165" Height="100">
-      <Path Fill="#2F4772" Data="M2,50 L23,39 44,50 23,61Z M2,54 L21,64 21,85 2,75Z M25,64 L44,54 44,75 25,85Z"/>
-      <Path Fill="#7AF2D3" Data="M48,22 L87,2 126,22 87,42Z"/>
-      <Path Fill="#26AA98" Data="M48,26 L85,46 85,88 48,68Z"/>
-      <Path Fill="#387283" Data="M89,46 L126,26 126,68 89,88Z"/>
-      <Path Stroke="#10151E" StrokeThickness="2.8" Data="M56,45 V53 M63,43 V64 M70,50 V66 M77,55 V62"/>
-      <Path Fill="#FFB277" Data="M134,60 L149,52 164,60 149,68Z M134,63 L147,71 147,86 134,79Z M151,71 L164,63 164,79 151,86Z"/>
-      <Path Fill="#87A6F3" Data="M15,19h8v8h-8Z M33,6h6v6h-6Z M141,29h10v10h-10Z M108,89h7v7h-7Z"/>
-     </Canvas>
-    </Viewbox>
+    <Button x:Name="ThemeToggle" HorizontalAlignment="Right" Padding="11,5" Click="ToggleTheme" MinHeight="32" AutomationProperties.Name="화면 테마 전환">
+     <StackPanel Orientation="Horizontal">
+      <Path x:Name="ThemeGlyph" Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource TextBrush}" StrokeLineJoin="Round" StrokeThickness="1.5"
+            VerticalAlignment="Center" Margin="0,0,6,0"/>
+      <TextBlock x:Name="ThemeLabel" VerticalAlignment="Center"/>
+     </StackPanel>
+    </Button>
    </Grid>
-   <Border Background="#1A2330" BorderBrush="#2B394D" BorderThickness="1" CornerRadius="12" Padding="22,18">
-    <StackPanel>
-     <TextBlock Style="{StaticResource Label}" Text="호환 버전"/>
-     <DockPanel>
-      <Button DockPanel.Dock="Right" Name="Refresh" Content="새로 고침" Click="Reload" Margin="10,0,0,0"/>
-      <ComboBox Name="Versions" VerticalContentAlignment="Center" Padding="11,7" SelectionChanged="Selected"/>
-     </DockPanel>
-     <TextBlock Text="공식 런처에서 선택한 순정 버전을 한 번 실행하고 게임과 런처를 닫아 주세요." FontSize="12" Foreground="#ABC0D5" Margin="0,9,0,18" TextWrapping="Wrap"/>
-     <TextBlock Style="{StaticResource Label}" Text="Minecraft 설치 폴더"/>
-     <DockPanel>
-      <Button Name="Browse" DockPanel.Dock="Right" Content="찾아보기" Click="Pick" Margin="10,0,0,0"/>
-      <TextBox Name="Root" Background="#101722" Foreground="White" BorderBrush="#40536C" Padding="10,6" VerticalContentAlignment="Center" TextChanged="PathChanged"/>
-     </DockPanel>
-     <TextBlock Name="Target" Foreground="#94D5C7" Margin="0,9,0,0" FontSize="12" TextWrapping="Wrap"/>
-    </StackPanel>
-   </Border>
-   <TextBlock Margin="2,18,0,5" Foreground="#FFCC95" FontWeight="Bold" Text="블록은 영구 삭제됩니다. 새 월드에서 먼저 시작하세요."/>
-   <TextBlock TextWrapping="Wrap" Margin="2,0,0,16" Foreground="#AEBED0" FontSize="13" LineHeight="21"
-    Text="Fabric과 한국어 음성 모델을 전용 폴더에 설치합니다. 마이크는 처음에 꺼져 있습니다.&#10;월드에 접속하면 T를 눌러 [게임 시작]을 선택하세요. /sayit으로 메뉴를 다시 열 수 있습니다."/>
-   <ProgressBar Name="Progress" Background="#27364A" Foreground="#58DAC3" Height="6" BorderThickness="0"/>
-   <TextBlock Name="Status" TextWrapping="Wrap" Margin="1,10,0,15" MinHeight="42" Foreground="#DBE7F5"/>
-   <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Button Name="Launch" Click="Open" Content="공식 런처 열기" Height="48"/>
-    <Button Name="Install" Grid.Column="2" Background="#69E5CB" Foreground="#0A2826" Content="설치 및 업데이트" Height="48" Click="Apply" IsEnabled="False"/>
-   </Grid>
-  </StackPanel>
- </ScrollViewer>
+  </Border>
+
+  <Border DockPanel.Dock="Bottom" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+   <StackPanel Margin="26,12,26,15">
+    <ProgressBar x:Name="Progress" Height="4" Background="{DynamicResource BorderBrush}" Foreground="{DynamicResource PrimaryBrush}"
+                 BorderThickness="0" AutomationProperties.Name="설치 진행률"/>
+    <TextBlock x:Name="Status" Style="{StaticResource Muted}" Margin="0,7,0,10" MinHeight="19" AutomationProperties.LiveSetting="Polite"/>
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <Button x:Name="Launch" Click="Open" Content="공식 런처 열기" Height="42"/>
+     <Button x:Name="Install" Grid.Column="2" Style="{StaticResource PrimaryButton}" Content="설치하기" Height="42" Click="Apply" IsEnabled="False"/>
+    </Grid>
+   </StackPanel>
+  </Border>
+
+  <ScrollViewer x:Name="BodyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+   <StackPanel Margin="26,18,26,17">
+    <Border CornerRadius="12" Height="186" BorderBrush="#405248" BorderThickness="1">
+     <Border.Background>
+      <ImageBrush x:Name="HeroArt" ImageSource="Assets/gameplay-hero.jpg" Stretch="UniformToFill" AlignmentX="Center" AlignmentY="Center"/>
+     </Border.Background>
+     <Border CornerRadius="11">
+      <Border.Background>
+       <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+        <GradientStop Color="#F0071713" Offset="0"/>
+        <GradientStop Color="#DE081A14" Offset="0.30"/>
+        <GradientStop Color="#95111916" Offset="0.53"/>
+        <GradientStop Color="#00111916" Offset="0.83"/>
+       </LinearGradientBrush>
+      </Border.Background>
+      <Grid Margin="24,14,16,12">
+       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+        <TextBlock FontFamily="Segoe UI" FontWeight="Bold" FontSize="12" Foreground="#A4F4CB" Text="MINECRAFT JAVA EDITION  /  음성 챌린지"/>
+        <TextBlock FontFamily="Segoe UI" FontSize="45" FontWeight="Black" Foreground="#F3FFF8" Text="Say It!" Margin="-2,0,0,4"/>
+        <TextBlock Foreground="#E7F4EC" FontSize="14" TextWrapping="Wrap" Text="블록 이름을 말하면, 내 주변에서 그 블록만 사라져요."/>
+        <TextBlock Foreground="#C8E7D6" FontSize="12" Text="기본 범위 48 × 48 × 48칸 · 한국어 음성 인식" Margin="0,5,0,0"/>
+       </StackPanel>
+       <Border Background="#DC102017" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="7,3" CornerRadius="4">
+        <TextBlock Foreground="#E8F6ED" FontSize="10" Text="AI 플레이 콘셉트"/>
+       </Border>
+      </Grid>
+     </Border>
+    </Border>
+
+    <Border Margin="0,14,0,0" Padding="17,14" CornerRadius="11" Background="{DynamicResource PanelBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+     <StackPanel>
+      <TextBlock x:Name="VersionLabel" Text="설치할 버전" Style="{StaticResource SectionHeading}"/>
+      <Grid Margin="0,9,0,0">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <ComboBox x:Name="Versions" AutomationProperties.LabeledBy="{Binding ElementName=VersionLabel}" SelectionChanged="Selected"/>
+       <Button x:Name="Refresh" Grid.Column="2" Content="새로 고침" Click="Reload"/>
+      </Grid>
+      <TextBlock Style="{StaticResource Muted}" Margin="0,8,0,0" Text="처음 설치한다면 순정 버전을 한 번 실행한 뒤, 게임과 공식 런처를 닫아 주세요."/>
+      <Expander x:Name="Location" Header="설치 위치" Padding="2,0" Margin="0,9,0,0" Foreground="{DynamicResource MutedBrush}" FontSize="12">
+       <StackPanel Margin="0,7,0,0">
+        <TextBlock x:Name="RootLabel" Text="공식 Minecraft 폴더" Style="{StaticResource Muted}" Margin="0,0,0,5"/>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <TextBox x:Name="Root" AutomationProperties.LabeledBy="{Binding ElementName=RootLabel}" TextChanged="PathChanged"/>
+         <Button x:Name="Browse" Grid.Column="2" Content="찾아보기" Click="Pick"/>
+        </Grid>
+        <TextBlock x:Name="Target" Style="{StaticResource Muted}" Margin="0,6,0,0" Foreground="{DynamicResource AccentTextBrush}"/>
+       </StackPanel>
+      </Expander>
+     </StackPanel>
+    </Border>
+
+    <Border Margin="0,12,0,0" Background="{DynamicResource WarningBackgroundBrush}" BorderBrush="{DynamicResource WarningBorderBrush}"
+            BorderThickness="1" CornerRadius="8" Padding="13,9">
+     <TextBlock Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" FontSize="12">
+      <Run FontWeight="Bold" Text="블록은 영구 삭제돼요."/><Run Text=" 새 월드에서 먼저 플레이해 보세요."/>
+     </TextBlock>
+    </Border>
+    <TextBlock Style="{StaticResource Muted}" Margin="2,10,0,0"
+               Text="월드에 들어간 뒤 T → [게임 시작]에서 설정할 수 있어요.  ·  V로 마이크 켜기/끄기"/>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
 </Window>

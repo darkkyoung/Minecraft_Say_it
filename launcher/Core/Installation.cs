@@ -80,7 +80,11 @@ public sealed class Installation
             throw new IOException("Say It! 프로필 키가 다른 설치에서 사용 중입니다. 기존 프로필을 덮어쓰지 않습니다.");
         var p = existing?.DeepClone().AsObject() ?? new JsonObject();
         p["name"] = Name; p["type"] = "custom"; p["gameDir"] = Instance;
-        p["lastVersionId"] = manifest.VersionId; p["icon"] = "Grass";
+        p["lastVersionId"] = manifest.VersionId;
+        // Migrate our old default while leaving an icon the player chose alone.
+        if (p["icon"] is null || p["icon"] is JsonValue oldIcon &&
+            oldIcon.TryGetValue<string>(out var icon) && (string.IsNullOrWhiteSpace(icon) || icon == "Grass"))
+            p["icon"] = ProfileBrand.Icon;
         if (existing is null) p["created"] = DateTimeOffset.UtcNow.ToString("o");
         profiles[ProfileKey] = p;
         return System.Text.Encoding.UTF8.GetBytes(root.ToJsonString(ReleaseManifest.Json));

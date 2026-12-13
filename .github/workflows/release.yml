@@ -124,14 +124,24 @@ jobs:
           distribution: temurin
           java-version: ${{ needs.resolve.outputs.java }}
       - run: python scripts/native.py
+      - run: dotnet run --project launcher/Tests -c Release -- --appearance
       - run: dotnet run --project launcher/Tests -c Release -- release
       - run: dotnet publish launcher/App -c Release -p:DebugType=None -p:DebugSymbols=false -o publish
       - name: Launch the packaged WPF application
         shell: pwsh
         run: |
-          $app=Start-Process ./publish/SayIt-Setup.exe -ArgumentList '--smoke-test' -PassThru
+          $app=Start-Process ./publish/SayIt-Setup.exe -ArgumentList '--smoke-test', './launcher-preview' -PassThru
           if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'UI timed out' }
-          if ($app.ExitCode -ne 0) { throw "WPF smoke test failed $($app.ExitCode)" }
+          if ($app.ExitCode -ne 0) {
+            if (Test-Path ./launcher-preview/smoke-error.txt) { Get-Content ./launcher-preview/smoke-error.txt }
+            throw "WPF smoke test failed $($app.ExitCode)"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-preview
+          path: launcher-preview/
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
