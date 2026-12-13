@@ -1,0 +1,31 @@
+name: Fabric integration
+on:
+  push:
+    branches: [develop]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.0'
+      - run: gradle build --no-daemon --stacktrace
+      - name: Check Korean command in a real client
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          SDL_VIDEO_DRIVER: x11
+        run: |
+          gradle downloadAssets --no-daemon
+          xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon

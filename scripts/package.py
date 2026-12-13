@@ -1,0 +1,98 @@
+"""Package only our mod, loader profile and verified download instructions."""
+from target import properties, fetch, metadata, REPO
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import hashlib, os, re, json, shutil, subprocess, zipfile
+
+props=properties()
+mc, loader, api=[props[k] for k in ("minecraft_version","loader_version","fabric_api_version")]
+mod=props["version"]+"+"+mc
+sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+build=int(os.environ.get("GITHUB_RUN_NUMBER","1"))
+tag=f"dev-mc{mc}-{build}-{sha[:12]}"
+base=f"https://github.com/{REPO}/releases/download/{tag}/"
+out=Path("release")
+cache=out/"validation-cache"
+cache.mkdir(exist_ok=True,parents=True)
+files=[]
+
+def payload(role,path,url,relative=None):
+    data=path.read_bytes()
+    info=dict(role=role,name=path.name,url=url,size=len(data),sha256=hashlib.sha256(data).hexdigest())
+    if relative:
+        info["libraryPath"]=relative
+    dest=cache/f"payload-{len(files)}.bin"
+    if dest!=path:
+        shutil.copyfile(path,dest)
+    files.append(info)
+
+def verify_mod(path,name,version):
+    with zipfile.ZipFile(path) as z:
+        info=json.loads(z.read("fabric.mod.json"))
+        assert info["id"]==name and info["version"]==version,info
+        if name=="sayit":
+            assert info["depends"]["minecraft"]=="="+mc
+            assert any("vosk-" in j["file"] and j["file"] in z.namelist() for j in info["jars"])
+        assert z.testzip() is None
+
+def maven(relative):
+    url="https://maven.fabricmc.net/"+relative
+    data=fetch(url)
+    assert hashlib.sha1(data).hexdigest()==fetch(url+".sha1").decode().split()[0]
+    path=cache/relative.split("/")[-1]
+    path.write_bytes(data)
+    assert zipfile.is_zipfile(path)
+    return path,url
+
+jar=out/f"sayit-{mc}.jar"
+shutil.copyfile(Path("build/libs")/f"sayit-{mod}.jar",jar)
+verify_mod(jar,"sayit",mod)
+payload("sayit",jar,base+jar.name)
+profile=metadata(f"https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/profile/json")
+assert profile["inheritsFrom"]==mc and profile["mainClass"]=="net.fabricmc.loader.impl.launch.knot.KnotClient"
+profile["id"]=f"sayit-fabric-{loader}-{mc}"
+prof=out/"fabric-profile.json"
+prof.write_text(json.dumps(profile,indent=2)+"\n")
+payload("fabricProfile",prof,base+prof.name)
+libs=[]
+for item in profile["libraries"]:
+    assert item["url"]=="https://maven.fabricmc.net/"
+    group,art,v=item["name"].split(":")
+    assert group in ("org.ow2.asm","net.fabricmc")
+    assert all(re.fullmatch(r"[a-zA-Z0-9_+.\-]+",s) and ".." not in s for s in (art,v))
+    libs.append(f"{group.replace('.','/')}/{art}/{v}/{art}-{v}.jar")
+assert f"net.fabricmc:fabric-loader:{loader}" in [item["name"] for item in profile["libraries"]]
+with ThreadPoolExecutor(max_workers=5) as executor:
+    for relative,(path,url) in zip(libs,executor.map(maven,libs)):
+        payload("library",path,url,relative)
+path,url=maven(f"net/fabricmc/fabric-api/fabric-api/{api}/fabric-api-{api}.jar")
+verify_mod(path,"fabric-api",api)
+payload("fabricApi",path,url)
+
+model="vosk-model-small-ko-0.22.zip"
+url="https://alphacephei.com/vosk/models/"+model
+path=cache/model
+if not path.exists():
+    path.write_bytes(fetch(url))
+assert hashlib.sha256(path.read_bytes()).hexdigest()=="eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989"
+payload("model",path,url)
+notes=f"""## Say It! · Minecraft Java {mc}
+
+[**Windows x64 설치 런처 다운로드**]({base}SayIt-Setup.exe)
+
+공식 런처에서 Java Edition {mc}을 한 번 실행한 뒤 게임과 런처를 닫으세요.
+설치 후 전용 프로필 **Say It! {mc}**에서 새 월드를 여세요.
+먼저 `/sayit mic test`로 인식을 확인하세요. `/sayit mic on`부터 실제 블록이 영구 삭제됩니다.
+V로 끄고 켤 수 있습니다. 저장한 중요한 월드는 백업하세요.
+
+Fabric Loader {loader} · Fabric API {api} · 빌드 {build} · {sha}
+"""
+manifest=dict(schemaVersion=1,channel="dev",minecraftVersion=mc,javaVersion=int(props["java_version"]),
+    loaderVersion=loader,fabricApiVersion=api,modVersion=mod,commit=sha,buildNumber=build,tag=tag,notes=notes,files=files)
+(out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+(out/"release-notes.md").write_text(notes,encoding="utf-8")
+(out/"tag.txt").write_text(tag)
+for file in cache.iterdir():
+    if file.suffix!=".bin":
+        file.unlink()
+print(tag,len(files),"verified files")

@@ -1,0 +1,33 @@
+plugins { id 'net.fabricmc.fabric-loom' version "${loom_version}" }
+
+version = project.version + '+' + minecraft_version
+repositories { mavenCentral() }
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    implementation("com.alphacephei:vosk:0.3.45") { transitive = false }
+    include("com.alphacephei:vosk:0.3.45") { transitive = false }
+    testImplementation "net.fabricmc:fabric-loader-junit:${loader_version}"
+}
+processResources {
+    def data = [version:project.version, mc:minecraft_version, loader:loader_version, api:fabric_api_version, jdk:java_version]
+    inputs.properties data
+    filesMatching('fabric.mod.json') { expand data }
+}
+java { toolchain.languageVersion = JavaLanguageVersion.of(java_version as int) }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+test { useJUnitPlatform() }
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'sayit-gametest'
+        enableGameTests = true
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
+tasks.named('runClientGameTest') {
+    if (providers.environmentVariable('DISPLAY').isPresent()) useXvfb = false
+}

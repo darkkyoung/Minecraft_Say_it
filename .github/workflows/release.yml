@@ -1,0 +1,159 @@
+name: Say It installer and compatibility
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  schedule:
+    - cron: '17 3,15 * * *'
+  workflow_dispatch:
+    inputs:
+      minecraft:
+        description: Minecraft Java release (empty for latest stable)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: sayit-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+      mc: ${{ steps.check.outputs.mc }}
+      java: ${{ steps.check.outputs.java }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts
+      - id: check
+        env:
+          MC: ${{ inputs.minecraft }}
+        run: python3 scripts/target.py
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.skip != 'true'
+        with:
+          name: target
+          path: gradle.properties
+          retention-days: 3
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: target
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ needs.resolve.outputs.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.0'
+      - run: gradle build --stacktrace
+      - run: python3 scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: release/
+          if-no-files-found: error
+          retention-days: 3
+  client:
+    needs: resolve
+    if: needs.resolve.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      SDL_VIDEO_DRIVER: x11
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: target
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ needs.resolve.outputs.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.0'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/fabric-loom/assets
+          key: mc-assets-${{ needs.resolve.outputs.mc }}
+          restore-keys: mc-assets-
+      - run: gradle downloadAssets
+      - run: xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest
+  windows:
+    needs: [resolve, build]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: release
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ needs.resolve.outputs.java }}
+      - run: python scripts/native.py
+      - run: dotnet run --project launcher/Tests -c Release -- release
+      - run: dotnet publish launcher/App -c Release -p:DebugType=None -p:DebugSymbols=false -o publish
+      - name: Launch the packaged WPF application
+        shell: pwsh
+        run: |
+          $app=Start-Process ./publish/SayIt-Setup.exe -ArgumentList '--smoke-test' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'UI timed out' }
+          if ($app.ExitCode -ne 0) { throw "WPF smoke test failed $($app.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: publish/SayIt-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: [resolve,build,client,windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release
+      - name: Publish verified game target
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MC: ${{ needs.resolve.outputs.mc }}
+        run: |
+          set -euo pipefail
+          tag=$(cat tag.txt)
+          sha256sum SayIt-Setup.exe *.jar manifest.json fabric-profile.json > SHA256SUMS.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Say It! · Minecraft $MC · build $GITHUB_RUN_NUMBER" --notes-file release-notes.md \
+            SayIt-Setup.exe *.jar manifest.json fabric-profile.json SHA256SUMS.txt

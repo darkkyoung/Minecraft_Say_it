@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1, "id":"sayit", "version":"${version}", "name":"Say It!",
+  "description":"말한 블록이 내 주변에서 사라진다.",
+  "authors":["darkkyoung"], "environment":"*",
+  "entrypoints":{
+    "main":["com.darkkyoung.sayit.SayIt"],
+    "client":["com.darkkyoung.sayit.SayItClient"]
+  },
+  "depends":{"minecraft":"=${mc}", "fabricloader":">=${loader}", "fabric-api":">=${api}", "java":">=${jdk}"}
+}

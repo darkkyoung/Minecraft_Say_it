@@ -1,0 +1,6 @@
+{
+  "schemaVersion":1, "id":"sayit-gametest", "version":"1.0.0",
+    "fabric-client-gametest":["com.darkkyoung.sayit.SayItClientTest"],
+  "entrypoints":{"fabric-gametest":["com.darkkyoung.sayit.EraseGameTest"]},
+  "depends":{"sayit":"*"}
+}
