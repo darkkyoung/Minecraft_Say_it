@@ -4,11 +4,14 @@ package com.darkkyoung.sayit;
 final class AudioMeter {
     private AudioMeter() {}
     static float level(byte[] pcm,int size) {
-        int samples=Math.min(pcm.length,Math.max(0,size))/2;
+        return level(pcm,0,size);
+    }
+    static float level(byte[] pcm,int offset,int size) {
+        int samples=Math.min(pcm.length-offset,Math.max(0,size))/2;
         if(samples==0)return 0;
         double sum=0;
         for(int i=0;i<samples;i++){
-            short v=(short)((pcm[2*i]&255)|(pcm[2*i+1]<<8));
+            short v=(short)((pcm[offset+2*i]&255)|(pcm[offset+2*i+1]<<8));
             double a=v/32768.0;
             sum+=a*a;
         }
