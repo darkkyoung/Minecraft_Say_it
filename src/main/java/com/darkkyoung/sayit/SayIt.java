@@ -52,7 +52,7 @@ public final class SayIt implements ModInitializer {
             sessions.remove(handler.player.getUUID());
             jobs.remove(handler.player.getUUID());
             pending.remove(handler.player.getUUID());
-            previousMode.remove(handler.player.getUUID());
+            restoreMode(handler.player);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); });
     }
@@ -126,10 +126,8 @@ public final class SayIt implements ModInitializer {
         for(var p:server.getPlayerList().getPlayers()){
             var s=sessions.get(p.getUUID());
             if(s==null || s.stage!=Session.Stage.COUNTDOWN) continue;
-            if(!allowed(p)){s.reset();state(p,"welcome");continue;}
+            if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");continue;}
             if(s.tick()){
-                previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
-                p.setGameMode(GameType.ADVENTURE);
                 p.closeContainer();
                 p.getInventory().clearContent();
                 for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND))
@@ -137,6 +135,7 @@ public final class SayIt implements ModInitializer {
                 p.containerMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
+                p.setGameMode(GameType.SURVIVAL);
                 state(p,s.hold?"running-hold":"running-always");
                 title(p,"§a§l시작!");
 
@@ -180,6 +179,10 @@ public final class SayIt implements ModInitializer {
             if (System.nanoTime()-end>=0) break;
         }
     }
+    private void restoreMode(ServerPlayer p) {
+        var prior=previousMode.remove(p.getUUID());
+        if(prior!=null) p.setGameMode(prior);
+    }
     private static void title(ServerPlayer p,String text) {
         p.connection.send(new ClientboundSetTitlesAnimationPacket(0,20,0));
         p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(text)));
@@ -194,12 +197,15 @@ public final class SayIt implements ModInitializer {
         switch(key){
             case "menu" -> ChallengeMenu.show(p,s);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;ChallengeMenu.show(p,s);}}
-            case "cancel" -> {if(!s.running()){s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
-            case "confirm" -> {if(s.confirm()){state(p,"countdown");title(p,"§e§l3");}}
+            case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
+            case "confirm" -> {if(s.confirm()){
+                previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
+                p.setGameMode(GameType.ADVENTURE);
+                state(p,"countdown");title(p,"§e§l3");
+            }}
             case "stop" -> {if(s.running()){
                 jobs.remove(p.getUUID());pending.remove(p.getUUID());
-                var prior=previousMode.remove(p.getUUID());
-                if(prior!=null) p.setGameMode(prior);
+                restoreMode(p);
                 s.reset();state(p,"welcome");ChallengeMenu.show(p,s);
             }}
             default -> {if(s.change(key)) ChallengeMenu.show(p,s);}
