@@ -227,6 +227,31 @@ public class SayItClientTest implements FabricClientGameTest {
                 if(!mc.level.getBlockState(materials.get().offset(10,0,0)).is(Blocks.STONE)) throw new AssertionError("Non-target stone erased");
                 if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
             });
+            var noisy=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var pos=p.blockPosition().offset(-4,7,-3); noisy.set(pos);
+                p.level().setBlock(pos,Blocks.ANDESITE.defaultBlockState(),3);
+                p.level().setBlock(pos.east(),Blocks.POLISHED_ANDESITE.defaultBlockState(),3);
+                p.level().setBlock(pos.east().east(),Blocks.STONE.defaultBlockState(),3);
+            });
+            context.waitFor(mc->mc.level.getBlockState(noisy.get()).is(Blocks.ANDESITE)
+                && mc.level.getBlockState(noisy.get().east()).is(Blocks.POLISHED_ANDESITE));
+            context.runOnClient(mc->{
+                chat.clear();
+                var names=new SayItClient().names();
+                String json="{\"text\":\"안산암 버시 뭐\",\"result\":[{\"word\":\"안산암\",\"conf\":0.15},{\"word\":\"버시\",\"conf\":0.1},{\"word\":\"뭐\",\"conf\":0.1}]}";
+                var selected=names.voice(json);
+                if(selected.isEmpty()) throw new AssertionError("Noisy transcript dropped");
+                for(var request:VoiceRequest.batches(selected)) ClientPlayNetworking.send(request);
+            });
+            context.waitFor(mc->mc.level.getBlockState(noisy.get()).isAir()
+                && mc.level.getBlockState(noisy.get().east()).isAir() && !chat.isEmpty());
+            context.runOnClient(mc->{
+                if(!mc.level.getBlockState(noisy.get().east().east()).is(Blocks.STONE))
+                    throw new AssertionError("Unrelated stone erased");
+                if(!chat.contains("Say It! 안산암 삭제됨")) throw new AssertionError("Noisy transcript chat "+chat);
+            });
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }
