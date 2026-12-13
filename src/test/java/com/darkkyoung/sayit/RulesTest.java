@@ -84,7 +84,7 @@ class RulesTest {
         assertEquals(java.util.List.of("minecraft:iron_ore"),
             n.voice(result(0.98,"철광석이랑","철","광석")).getFirst().ids());
         assertEquals(1,n.voice(result(0.98,"철광석이랑","철","광석")).size());
-        assertEquals(java.util.List.of("minecraft:oak_log","minecraft:oak_planks"),
+        assertEquals(java.util.List.of("minecraft:oak_fence","minecraft:oak_log","minecraft:oak_planks"),
             n.voice(result(0.98,"참나무가","보여")).getFirst().ids());
         assertEquals(3,n.voice(result(0.96,"돌이","너무","많아")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:cobblestone"),
