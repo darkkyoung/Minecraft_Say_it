@@ -1,6 +1,7 @@
 package com.darkkyoung.sayit;
 
 import java.util.*;
+import net.minecraft.ChatFormatting;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.networking.v1.*;
@@ -18,16 +19,20 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
-    private final Map<UUID,Sweep> jobs = new LinkedHashMap<>();
+    private record Group(Component name,Set<Block> blocks) {}
+    private record Job(Sweep sweep,List<Group> groups) {}
+    private final Map<UUID,Job> jobs = new LinkedHashMap<>();
     private final Map<UUID,Integer> last = new HashMap<>();
 
     public void onInitialize() {
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(VoiceRequest.TYPE,VoiceRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SessionState.TYPE,SessionState.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(request,ctx)->{
             if(request.id().startsWith("!")) action(ctx.player(),request.id().substring(1));
             else submit(ctx.player(),request.id());
         });
+        ServerPlayNetworking.registerGlobalReceiver(VoiceRequest.TYPE,(request,ctx)->submitVoice(ctx.player(),request.matches()));
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->server.execute(()->{
             if(!handler.player.isRemoved()) {
                 var s=new Session(); sessions.put(handler.player.getUUID(),s);
@@ -64,18 +69,42 @@ public final class SayIt implements ModInitializer {
         return b;
     }
 
-    private void submit(ServerPlayer p,String key) {
+    private Session permit(ServerPlayer p) {
         int tick=p.level().getServer().getTickCount();
         UUID user=p.getUUID();
-        if (last.containsKey(user) && tick-last.get(user)<5) return;
+        if (last.containsKey(user) && tick-last.get(user)<5) return null;
         last.put(user,tick);
-        if (!allowed(p)) { tell(p,"월드 소유자 또는 게임 관리자만 사용할 수 있습니다."); return; }
-        Session s=sessions.get(user);
-        if(s==null || !s.running()) {tell(p,"먼저 /sayit 에서 게임을 시작하세요."); return;}
+        Session session=sessions.get(user);
+        return allowed(p) && session!=null && session.running() && !jobs.containsKey(user) && jobs.size()<8
+            ? session : null;
+    }
+
+    private void submit(ServerPlayer p,String key) {
+        Session s=permit(p);
+        if (s==null) return;
         Block block=resolve(key,s.protect);
-        if (block==null) { tell(p,"보호되거나 지원하지 않는 블록입니다."); return; }
-        if (jobs.containsKey(user) || jobs.size()>=8) { tell(p,"삭제 작업 진행 중 · 완료 후 다시 시도하세요."); return; }
-        jobs.put(user,new Sweep(p.level(),p.blockPosition(),block,p,s.size,s.drops,s.protect));
+        if (block!=null) start(p,s,List.of(new Group(block.getName(),Set.of(block))));
+    }
+
+    private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
+        Session s=permit(p);
+        if (s==null) return;
+        var groups=new ArrayList<Group>();
+        for (var match:matches) {
+            var blocks=new HashSet<Block>();
+            for (String id:match.ids()) {
+                Block block=resolve(id,s.protect);
+                if (block!=null) blocks.add(block);
+            }
+            if (!blocks.isEmpty()) groups.add(new Group(Component.literal(match.label()),blocks));
+        }
+        if (!groups.isEmpty()) start(p,s,groups);
+    }
+
+    private void start(ServerPlayer p,Session s,List<Group> groups) {
+        var blocks=new HashSet<Block>();
+        for (var group:groups) blocks.addAll(group.blocks);
+        jobs.put(p.getUUID(),new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect),groups));
     }
 
     private void tick(MinecraftServer server) {
@@ -86,22 +115,31 @@ public final class SayIt implements ModInitializer {
             if(s.tick()){
                 state(p,s.hold?"running-hold":"running-always");
                 title(p,"§a§l시작!");
-                tell(p,"게임 시작! "+s.size+"³ · V로 마이크 켜기/끄기");
+
             }else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
         long end=System.nanoTime()+4_000_000L;
         for (var entry:List.copyOf(jobs.entrySet())) {
             var job=entry.getValue();
-            var p=job.owner;
-            if (p.level()!=job.level || server.getPlayerList().getPlayer(entry.getKey())!=p || !allowed(p)) {
+            var sweep=job.sweep;
+            var p=sweep.owner;
+            if (p.level()!=sweep.level || server.getPlayerList().getPlayer(entry.getKey())!=p || !allowed(p)) {
                 jobs.remove(entry.getKey());
                 continue;
             }
-            if (job.step(end)) {
+            if (sweep.step(end)) {
                 jobs.remove(entry.getKey());
-                p.connection.send(new ClientboundSetActionBarTextPacket(Component.literal("§b").append(job.target.getName()).append(" §f"+job.removed+"개 삭제")));
-                p.sendSystemMessage(Component.literal("§bSay It! §f").append(job.target.getName())
-                    .append("  ·  "+job.removed+"개 삭제"+(job.skipped>0?"  ·  제외 위치 "+job.skipped:"")));
+                if (sweep.removed>0) {
+                    var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
+                    boolean first=true;
+                    for (var group:job.groups) {
+                        if (Collections.disjoint(group.blocks,sweep.removedKinds)) continue;
+                        if (!first) message.append(", ");
+                        message.append(group.name);
+                        first=false;
+                    }
+                    p.sendSystemMessage(message.append(" 삭제됨"));
+                }
             } else {
                 // Rotate expensive work to avoid starving another player.
                 jobs.remove(entry.getKey());
@@ -131,6 +169,6 @@ public final class SayIt implements ModInitializer {
         }
     }
     private static void tell(ServerPlayer p,String message) {
-        p.sendSystemMessage(Component.literal("§bSay It! §f"+message));
+        p.connection.send(new ClientboundSetActionBarTextPacket(Component.literal(message)));
     }
 }

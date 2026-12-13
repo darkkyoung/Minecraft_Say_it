@@ -4,7 +4,7 @@
   <TargetFramework>net10.0-windows</TargetFramework>
   <UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting>
   <AssemblyName>SayIt-Setup</AssemblyName><RootNamespace>SayIt.App</RootNamespace>
-  <Version>0.2.0</Version><ApplicationIcon>../Brand/sayit.ico</ApplicationIcon><RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  <Version>0.2.1</Version><ApplicationIcon>../Brand/sayit.ico</ApplicationIcon><RuntimeIdentifier>win-x64</RuntimeIdentifier>
   <SelfContained>true</SelfContained><PublishSingleFile>true</PublishSingleFile>
   <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><DebugType>none</DebugType>
  </PropertyGroup>

@@ -1,6 +1,8 @@
 package com.darkkyoung.sayit;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.List;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.core.BlockPos;
@@ -12,12 +14,19 @@ public class SayItClientTest implements FabricClientGameTest {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             var at=new AtomicReference<BlockPos>();
+            var chat=new java.util.concurrent.CopyOnWriteArrayList<String>();
+            ClientReceiveMessageEvents.GAME.register((message,overlay)->{
+                if (!overlay && message.getString().contains(" 삭제됨")) chat.add(message.getString());
+            });
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
                 var pos=player.blockPosition().offset(3,4,1);
                 at.set(pos);
                 player.level().setBlock(pos,Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.above(),Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(),3);
+                player.level().setBlock(pos.east(),Blocks.IRON_BLOCK.defaultBlockState(),3);
+                player.level().setBlock(pos.east().above(),Blocks.COAL_ORE.defaultBlockState(),3);
+                player.level().setBlock(new BlockPos(pos.getX(),player.level().getMaxY(),pos.getZ()),Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(player.blockPosition().offset(20,4,1),Blocks.IRON_ORE.defaultBlockState(),3);
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).getBlock()==Blocks.IRON_ORE);
@@ -36,11 +45,30 @@ public class SayItClientTest implements FabricClientGameTest {
                 mc.player.connection.sendCommand("sayit delete 철 광석");
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).isAir());
+            context.waitFor(mc->mc.level.getBlockState(new BlockPos(at.get().getX(),mc.level.getMaxY(),at.get().getZ())).isAir());
             context.runOnClient(mc->{
                 if (mc.level.getBlockState(at.get().above()).getBlock()!=Blocks.DEEPSLATE_IRON_ORE)
                     throw new AssertionError("compound ore was deleted");
                 if(mc.level.getBlockState(at.get().offset(17,0,0)).getBlock()!=Blocks.IRON_ORE)
                     throw new AssertionError("32 cube boundary was ignored");
+            });
+            context.waitTicks(10);
+            context.runOnClient(mc->{
+                chat.clear();
+                ClientPlayNetworking.send(new VoiceRequest(List.of(
+                    new Names.Match("철",List.of("minecraft:iron_ore","minecraft:deepslate_iron_ore","minecraft:iron_block")),
+                    new Names.Match("유리",List.of("minecraft:glass")))));
+            });
+            context.waitFor(mc->mc.level.getBlockState(at.get().above()).isAir()
+                && mc.level.getBlockState(at.get().east()).isAir());
+            context.waitFor(mc->!chat.isEmpty());
+            context.runOnClient(mc->{
+                if (!mc.level.getBlockState(at.get().above()).isAir() || !mc.level.getBlockState(at.get().east()).isAir())
+                    throw new AssertionError("multi-block voice group did not erase both iron blocks");
+                if (mc.level.getBlockState(at.get().east().above()).getBlock()!=Blocks.COAL_ORE)
+                    throw new AssertionError("non-target coal was erased");
+                if (!chat.equals(List.of("Say It! 철 삭제됨")))
+                    throw new AssertionError("Unexpected chat: "+chat);
             });
             System.out.println("SayIt Korean client roundtrip passed");
         }

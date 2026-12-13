@@ -22,10 +22,12 @@ import com.mojang.blaze3d.platform.InputConstants;
 public final class SayItClient implements ClientModInitializer {
     private final Microphone mic=new Microphone();
     private Names names;
-    private int ticks;
     private boolean running, hold;
+    private final VoiceHud voiceHud=new VoiceHud(mic);
 
     public void onInitializeClient() {
+        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
+            Identifier.fromNamespaceAndPath("sayit","voice"),voiceHud::render);
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
         var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
@@ -59,8 +61,7 @@ public final class SayItClient implements ClientModInitializer {
             while (toggle.consumeClick()) {
                 if (!pause) change(mic.mode()==Microphone.Mode.OFF ? Microphone.Mode.LIVE : Microphone.Mode.OFF);
             }
-            if (mic.mode()!=Microphone.Mode.OFF && ++ticks%30==0)
-                game.player.sendOverlayMessage(Component.literal("§bSay It! §f 마이크 "+mic.label()+(hold?"  §7[B] 누르기":"")+"  §7[V] 끄기"));
+
         });
     }
 
@@ -95,13 +96,18 @@ public final class SayItClient implements ClientModInitializer {
         } catch (IOException | RuntimeException e) { message("블록 사전 로드 실패 "+e.getMessage()); return null; }
     }
     private int change(Microphone.Mode mode) {
-        if (mode==Microphone.Mode.OFF) { mic.stop(); message("마이크 꺼짐"); return 1; }
-        if (mode==Microphone.Mode.LIVE && (!supported() || !running)) {message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
+        if (mode==Microphone.Mode.OFF) { mic.stop(); return 1; }
+        if (mode==Microphone.Mode.LIVE) {
+            if (!running) {message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
+            if (!ClientPlayNetworking.canSend(VoiceRequest.TYPE)) {message("서버의 Say It! 모드를 업데이트하세요.");return 0;}
+        }
         Names dict=names();
         if (dict==null) return 0;
         mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,
-                Minecraft.getInstance()::execute,this::message,this::send);
-        message("한국어 모델을 여는 중입니다. 첫 실행은 압축을 풉니다.");
+                Minecraft.getInstance()::execute,matches->{
+                    if (running && ClientPlayNetworking.canSend(VoiceRequest.TYPE))
+                        ClientPlayNetworking.send(new VoiceRequest(matches));
+                });
         return 1;
     }
     private boolean supported() {
@@ -123,6 +129,6 @@ public final class SayItClient implements ClientModInitializer {
     }
     private void message(String msg) {
         var player=Minecraft.getInstance().player;
-        if (player!=null) player.sendSystemMessage(Component.literal("§bSay It! §f"+msg));
+        if (player!=null) player.sendOverlayMessage(Component.literal(msg));
     }
 }

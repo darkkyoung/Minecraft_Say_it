@@ -10,8 +10,8 @@ public class EraseGameTest {
     public void actualLevel(GameTestHelper h) {
         var w=h.getLevel();
         var center=h.absolutePos(new BlockPos(7,60,7));
-        var first=center.offset(-24,-24,-24);
-        var last=center.offset(23,23,23);
+        var first=new BlockPos(center.getX()-24,w.getMinY(),center.getZ()-24);
+        var last=new BlockPos(center.getX()+23,w.getMaxY(),center.getZ()+23);
         var outside=center.offset(24,0,0);
         var before=center.offset(-25,0,0);
         for (var at:new BlockPos[]{first,last,outside,before,center}) {
@@ -44,8 +44,8 @@ public class EraseGameTest {
             for (int z=min.getZ()>>4;z<=max.getZ()>>4;z++)
                 w.setChunkForced(x,z,true);
         for (var at:BlockPos.betweenClosed(min,max))
-            w.setBlock(at.immutable(),Blocks.STONE.defaultBlockState(),2);
-        var scan=new Sweep(w,center,Blocks.STONE,null);
+            w.setBlock(at.immutable(),Blocks.DIAMOND_BLOCK.defaultBlockState(),2);
+        var scan=new Sweep(w,center,Blocks.DIAMOND_BLOCK,null);
         int[] count={0};
         h.succeedWhen(()->{
             int before=scan.removed;

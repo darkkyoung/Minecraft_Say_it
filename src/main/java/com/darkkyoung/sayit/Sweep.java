@@ -1,6 +1,10 @@
 package com.darkkyoung.sayit;
 
 import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Predicate;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -10,7 +14,8 @@ import net.minecraft.world.level.block.Blocks;
 /** Server thread only. No positions are retained between ticks except the fixed bounds and cursor. */
 final class Sweep {
     final ServerLevel level;
-    final Block target;
+    private final Predicate<BlockState> matches;
+    final Set<Block> removedKinds=new HashSet<>();
     final ServerPlayer owner;
     private final ArrayDeque<Cube.Part> parts;
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -22,9 +27,12 @@ final class Sweep {
         this(level,origin,target,owner,48,false,true);
     }
     Sweep(ServerLevel level, BlockPos origin, Block target, ServerPlayer owner,int size,boolean drops,boolean protect) {
+        this(level,origin,Set.of(target),owner,size,drops,protect);
+    }
+    Sweep(ServerLevel level, BlockPos origin, Set<Block> targets, ServerPlayer owner,int size,boolean drops,boolean protect) {
         this.drops=drops; this.protect=protect;
         this.level=level;
-        this.target=target;
+        matches=state->targets.contains(state.getBlock());
         this.owner=owner;
         parts=Cube.split(origin.getX(),origin.getY(),origin.getZ(),level.getMinY(),level.getMaxY(),size);
     }
@@ -39,14 +47,14 @@ final class Sweep {
                 skipped+=p.volume()-index;
             } else {
                 var section=chunk.getSection(level.getSectionIndex(p.y0()));
-                if (section.maybeHas(s -> s.getBlock()==target)) {
+                if (section.maybeHas(matches)) {
                     while (index < p.volume()) {
                         if (writes>=2048 || reads>=16384 || (reads%32==0 && System.nanoTime()-deadline>=0)) return false;
                         int i=index++;
                         reads++;
                         pos.set(p.x(i),p.y(i),p.z(i));
                         var state=section.getBlockState(pos.getX()&15,pos.getY()&15,pos.getZ()&15);
-                        if (state.getBlock()!=target || state.isAir()) continue;
+                        if (!matches.test(state) || state.isAir()) continue;
                         if ((protect && state.hasBlockEntity()) || !level.getWorldBorder().isWithinBounds(pos)
                                 || (owner!=null && !level.mayInteract(owner,pos))) {
                             skipped++;
@@ -56,6 +64,7 @@ final class Sweep {
                         if (drops ? level.destroyBlock(pos.immutable(),true) :
                             level.setBlock(pos.immutable(),Blocks.AIR.defaultBlockState(),
                                 Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS)) {
+                            removedKinds.add(state.getBlock());
                             removed++;
                             writes++;
                         }
