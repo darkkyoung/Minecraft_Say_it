@@ -33,6 +33,12 @@ def verify_mod(path,name,version):
         if name=="sayit":
             assert info["depends"]["minecraft"]=="="+mc
             assert any("vosk-" in j["file"] and j["file"] in z.namelist() for j in info["jars"])
+            for entry in ("com/k2fsa/sherpa/onnx/OfflineRecognizer.class",
+                          "sherpa-onnx/native/win-x64/sherpa-onnx-jni.dll",
+                          "sherpa-onnx/native/win-x64/onnxruntime.dll",
+                          "sherpa-onnx/native/linux-x64/libsherpa-onnx-jni.so",
+                          "sherpa-onnx/native/linux-x64/libonnxruntime.so"):
+                assert entry in z.namelist(), entry
         assert z.testzip() is None
 
 def maven(relative):
@@ -85,7 +91,7 @@ notes=f"""## Say It! · Minecraft Java {mc}
 공식 런처에서 Java Edition {mc}을 한 번 실행한 뒤 게임과 런처를 닫으세요.
 설치 후 전용 프로필 **Say It! {mc}**에서 새 월드를 여세요.
 첫 접속 환영 채팅에서 T를 눌러 [게임 시작]을 선택하세요. 설정을 확정하면 3초 카운트다운 후 마이크가 켜집니다.
-시작 전에 `/sayit mic test`로 인식을 시험할 수 있습니다. V로 마이크를 끄고 켤 수 있으며 `/sayit`으로 메뉴를 다시 엽니다. 저장한 중요한 월드는 백업하세요.
+시작 전에 `/sayit mic test`로 인식을 시험할 수 있습니다. Windows x64에서 `/sayit mic model hybrid`를 입력하면 SenseVoice의 단독 '흙' 보조 인식을 삭제 없이 테스트합니다. 첫 실행에 약 239 MB가 내려받아집니다. `/sayit mic model vosk`로 돌아갈 수 있습니다. V로 마이크를 끄고 켤 수 있으며 `/sayit`으로 메뉴를 다시 엽니다. 저장한 중요한 월드는 백업하세요.
 
 Fabric Loader {loader} · Fabric API {api} · 빌드 {build} · {sha}
 """

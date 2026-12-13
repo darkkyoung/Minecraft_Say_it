@@ -31,3 +31,5 @@ fabricApi {
 tasks.named('runClientGameTest') {
     if (providers.environmentVariable('DISPLAY').isPresent()) useXvfb = false
 }
+
+apply from: 'gradle/voice-runtime.gradle'
