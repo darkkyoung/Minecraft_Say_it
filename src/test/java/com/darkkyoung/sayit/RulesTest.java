@@ -208,7 +208,7 @@ class RulesTest {
         endpoint.update(0.6f,40);
         for(int i=0;i<9;i++) endpoint.update(0,40);
         assertTrue(endpoint.ready(true));
-        assertFalse(endpoint.ready(false)); // only 40ms of speech
+        assertFalse(endpoint.ready(false)); // 520ms quiet still required
         endpoint.update(0.6f,40);
         for(int i=0;i<12;i++) endpoint.update(0,40);
         assertFalse(endpoint.ready(false));
@@ -232,6 +232,37 @@ class RulesTest {
         assertTrue(endpoint.ready(true));
         endpoint.reset();
         assertFalse(endpoint.ready(true));
+    }
+
+    @Test void quietShortPcmSpeechTriggersFallbackWithoutChangingOrdinaryTiming() {
+        var e=new SpeechEndpoint();
+        // Two 10ms voiced windows, buried in a 40ms capture frame.
+        byte[] frame=new byte[1280];
+        for(int i=0;i<320;i++){
+            short v=(short)(i%2==0?120:-120);
+            frame[2*i]=(byte)v;frame[2*i+1]=(byte)(v>>8);
+        }
+        float aggregate=AudioMeter.level(frame,frame.length);
+        assertTrue(aggregate<0.20f);
+        assertTrue(AudioMeter.level(frame,0,320)>=0.10f);
+        e.update(frame,frame.length,aggregate);
+        byte[] silence=new byte[1280];
+        for(int i=0;i<12;i++) e.update(silence,silence.length,0);
+        assertFalse(e.ready(false));
+        e.update(silence,silence.length,0);
+        assertTrue(e.ready(false));
+        e.resetInput();
+        for(int i=0;i<30;i++) e.update(0,10);
+        e.update(0.16f,10);
+        for(int i=0;i<60;i++) e.update(0,10);
+        assertFalse(e.ready(false)); // lone click
+        e.resetInput();
+        for(int i=0;i<100;i++) e.update(0.08f,10);
+        for(int i=0;i<30;i++) e.update(0.09f,10);
+        assertFalse(e.ready(false)); // steady low background
+        e.update(0.18f,10);e.update(0.18f,10);
+        for(int i=0;i<52;i++) e.update(0.08f,10);
+        assertTrue(e.ready(false)); // above local floor and returned to it
     }
 
     static String result(double confidence,String... words) {

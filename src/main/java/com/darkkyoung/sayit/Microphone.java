@@ -97,14 +97,14 @@ final class Microphone {
                             if (paused || stamp!=lastReset) {
                                 if (stamp!=lastReset) {
                                     speech.reset();
-                                    endpoint.reset();
+                                    endpoint.resetInput();
                                     hasPartial=false;
                                     lastReset=stamp;
                                 }
                                 continue;
                             }
                             float volume=AudioMeter.level(frame,n);
-                            endpoint.update(volume,n/32);
+                            endpoint.update(frame,n,volume);
                             String result=speech.accept(frame,n), partial="";
                             // Partial text may accelerate the endpoint, never select a block to erase.
                             if (result==null && ++partialCounter%2==0) {
