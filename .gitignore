@@ -1,0 +1,12 @@
+.gradle/
+build/
+run/
+**/bin/
+**/obj/
+*.user
+*.log
+__pycache__/
+release/
+publish/
+.vs/
+.idea/
