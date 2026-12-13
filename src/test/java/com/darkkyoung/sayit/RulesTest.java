@@ -179,6 +179,45 @@ class RulesTest {
         assertTrue(n.voice(result(0.99,"철수가","돌아가자")).isEmpty());
     }
 
+    @Test void shortPronunciationVariantsSelectCanonicalBlockFamily() {
+        var n=dictionary();
+        n.add("minecraft:obsidian","흑요석");
+        n.add("minecraft:flower_fixture","꽃");
+        n.add("minecraft:oak_leaves","참나무 잎");
+        var dirt=java.util.List.of("minecraft:coarse_dirt","minecraft:dirt");
+        for(String spelling:java.util.List.of("흙","흑","흑이","흙이","흑 뭐야","여기 흑이 있네")){
+            var matches=n.voice("{\"text\":\""+spelling+"\"}");
+            assertEquals(java.util.List.of(new Names.Match("흙",dirt)),matches);
+        }
+        assertTrue(n.words().contains("흑"));
+        assertEquals("",n.text("흑"));
+        assertEquals(java.util.List.of("minecraft:obsidian"),n.voice(result(0.1,"흑요석")).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:flower_fixture"),n.voice(result(0.1,"꼿")).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:oak_leaves"),n.voice(result(0.1,"입")).getFirst().ids());
+        assertTrue(n.voice(result(0.99,"철수가","돌아가자")).isEmpty());
+        assertTrue(n.voice("{\"partial\":\"흑\"}").isEmpty());
+        // Exact standalone names retain priority over a pronunciation alias.
+        n.add("minecraft:exact_fixture","흑");
+        assertEquals(java.util.List.of("minecraft:exact_fixture","minecraft:obsidian"),n.voice(result(0.99,"흑")).getFirst().ids());
+    }
+
+    @Test void shortSpeechCanFinalizeEvenWithoutPartialText() {
+        var endpoint=new SpeechEndpoint();
+        for(int i=0;i<13;i++) endpoint.update(0,40);
+        assertFalse(endpoint.ready(false)); // silence alone cannot finalize
+        endpoint.update(0.6f,40);
+        for(int i=0;i<9;i++) endpoint.update(0,40);
+        assertTrue(endpoint.ready(true));
+        assertFalse(endpoint.ready(false)); // only 40ms of speech
+        endpoint.update(0.6f,40);
+        for(int i=0;i<12;i++) endpoint.update(0,40);
+        assertFalse(endpoint.ready(false));
+        endpoint.update(0,40);
+        assertTrue(endpoint.ready(false));
+        endpoint.reset();
+        assertFalse(endpoint.ready(false));
+    }
+
     @Test void earlyEndpointNeedsSpeechAndConsecutiveQuiet() {
         var endpoint=new SpeechEndpoint();
         for (int i=0;i<10;i++) endpoint.update(0,40);
