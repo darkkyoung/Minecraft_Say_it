@@ -11,7 +11,7 @@ final class Names {
         "철","금","구리","석탄","레드스톤","청금석","에메랄드","다이아몬드","광석",
         "돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
         "짙은참나무","맹그로브나무","벚나무","창백한참나무","모래","유리","양털","콘크리트","잔디","횃불","상자","계단","울타리","문","판자","원목","화로","버튼","압력판","벽돌","슬래브","잎","나뭇잎","낙엽");
-    private static final Set<String> NON_KEYWORDS=Set.of("키","큰","작은","있는","없는","깎은","가공된","왼쪽","오른쪽","위","아래","블록");
+    private static final Set<String> NON_KEYWORDS=Set.of("키","큰","작은","있는","없는","왼쪽","오른쪽","위","아래","여기","저기","지금","뭐야","있네","없네","있어","없어","많네","많아","너무","별로","가자","아니","맞아","그래","돌아","철수","철학","처리");
     static final Set<String> ENDINGS=Set.of("이","가","은","는","을","를","이랑","랑","하고","과","와",
         "도","만","에","에서","에도","으로","로","부터","까지","보다","이나","나","이든","든",
         "인데","이다","이야","입니다","이네","이구나","이었어","이었다","야","네","뿐");
@@ -32,7 +32,7 @@ final class Names {
     private final Map<String,String> namesById=new TreeMap<>();
     private final Map<String,String> labels=new HashMap<>();
     private Map<Character,List<Keyword>> keywords;
-    private Set<String> grammar;
+    private Set<String> grammar, fragments;
 
     static String clean(String s) {
         return SPACES.matcher(Normalizer.normalize(s,Normalizer.Form.NFC)).replaceAll("").toLowerCase(Locale.ROOT);
@@ -51,6 +51,8 @@ final class Names {
         return namesById.containsKey(id) ? id : byName.getOrDefault(clean(s),"");
     }
     Set<String> words() { initializeVoice(); return grammar; }
+    Set<String> fragments() { initializeVoice(); return fragments; }
+    Map<String,String> officialNames() { return Collections.unmodifiableMap(namesById); }
     static boolean category(String s) { return FAMILIES.contains(s); }
     static boolean validLabel(String s) {
         return !s.isEmpty() && s.length()<=MAX_LABEL && s.matches("[가-힣]+(?: [가-힣]+)*");
@@ -58,37 +60,52 @@ final class Names {
 
     private void initializeVoice() {
         if (keywords!=null) return;
-        var entries=new TreeMap<String,Match>();
-        // Identical Korean names can legitimately describe multiple registry IDs (wall/floor variants).
-        var exact=new TreeMap<String,List<String>>();
-        namesById.forEach((id,key)->{
-            if (KOREAN.matcher(key).matches() && validLabel(labels.get(key)))
-                exact.computeIfAbsent(key,k->new ArrayList<>()).add(id);
-        });
-        exact.forEach((key,ids)->entries.put(key,new Match(labels.get(key),ids)));
-        // Generate reusable whole-word keywords from official names, not arbitrary syllable substrings.
-        var families=new TreeSet<>(FAMILIES);
-        for (String label:labels.values()) {
-            String[] tokens=label.split(" ");
-            for (int i=0;i<tokens.length;i++) {
-                String token=tokens[i];
-                if(token.length()>=2 && KOREAN.matcher(token).matches() && !NON_KEYWORDS.contains(token))
-                    families.add(token);
+        // Invert ALL localized names: exact keys are not exceptions to contains matching.
+        // The longest spoken key wins; shorter keys within that same spoken phrase do not fire.
+        var targets=new TreeMap<String,SortedSet<String>>();
+        var spoken=new TreeSet<String>();
+        for(var entry:namesById.entrySet()) {
+            String id=entry.getKey(), key=entry.getValue();
+            if(!KOREAN.matcher(key).matches()) continue;
+            spoken.add(key);
+            for(String token:labels.get(key).split(" ")) {
+                if(KOREAN.matcher(token).matches() && !NON_KEYWORDS.contains(token) && !ENDINGS.contains(token)
+                    && (token.length()>=2 || token.equals(key) || FAMILIES.contains(token))) spoken.add(token);
+            }
+            // Every contiguous two-or-more-syllable fragment, including across spaces.
+            // Single syllables are limited to real standalone names or explicit families.
+            for(int i=0;i<key.length();i++) for(int j=i+2;j<=key.length();j++){
+                String fragment=key.substring(i,j);
+                if(NON_KEYWORDS.contains(fragment) || ENDINGS.contains(fragment)) continue;
+                targets.computeIfAbsent(fragment,k->new TreeSet<>()).add(id);
             }
         }
-        for (String key:families) {
-            if (entries.containsKey(key) && !FAMILIES.contains(key)) continue;
-            var ids=namesById.entrySet().stream().filter(e->e.getValue().contains(key) || registryFamily(key,e.getKey())).map(Map.Entry::getKey).toList();
-            if (!ids.isEmpty()) entries.put(key,new Match(labels.getOrDefault(key,key),ids));
+        spoken.addAll(FAMILIES);
+        // Known standalone one-syllable labels and aliases also select all names containing them.
+        for(String key:spoken) {
+            var ids=targets.computeIfAbsent(key,k->new TreeSet<>());
+            namesById.forEach((id,name)->{
+                if(name.contains(key) || registryFamily(key,id)) ids.add(id);
+            });
         }
-        // A familiar explicit command remains narrower than the generic keyword.
-        if (!entries.containsKey("돌블록") && namesById.containsKey("minecraft:stone"))
+        var entries=new TreeMap<String,Match>();
+        targets.forEach((key,ids)->{
+            String label=labels.getOrDefault(key,key);
+            if(!ids.isEmpty() && validLabel(label)) entries.put(key,new Match(label,List.copyOf(ids)));
+        });
+        // Preserve the old explicit stone alias if no localized name actually contains it.
+        if(!entries.containsKey("돌블록") && namesById.containsKey("minecraft:stone")){
             entries.put("돌블록",new Match("돌",List.of("minecraft:stone")));
+            spoken.add("돌블록");
+        }
+        spoken.retainAll(entries.keySet());
+        grammar=Collections.unmodifiableSet(spoken);
+        var extra=new TreeSet<>(entries.keySet()); extra.removeAll(spoken);
+        fragments=Collections.unmodifiableSet(extra);
         var index=new HashMap<Character,List<Keyword>>();
         for (var entry:entries.entrySet())
             index.computeIfAbsent(entry.getKey().charAt(0),k->new ArrayList<>()).add(new Keyword(entry.getKey(),entry.getValue()));
         index.values().forEach(list->list.sort(Comparator.comparingInt((Keyword k)->k.key.length()).reversed()));
-        grammar=Collections.unmodifiableSet(entries.navigableKeySet());
         keywords=index;
     }
 
@@ -108,9 +125,11 @@ final class Names {
     List<Match> voice(String json) {
         initializeVoice();
         List<Word> words=new ArrayList<>();
+        String utterance;
         try {
             var obj=JsonParser.parseString(json).getAsJsonObject();
-            if (obj.get("text").getAsString().isBlank() || !obj.has("result")) return List.of();
+            utterance=clean(obj.get("text").getAsString());
+            if (utterance.isBlank() || !obj.has("result")) return List.of();
             for (var token:obj.getAsJsonArray("result")) {
                 var word=token.getAsJsonObject();
                 double conf=word.get("conf").getAsDouble();
@@ -122,7 +141,7 @@ final class Names {
         } catch (RuntimeException invalid) { return List.of(); }
 
         var matches=new LinkedHashSet<Match>();
-        int total=0, packetBytes=1;
+
         for (int i=0;i<words.size() && matches.size()<MAX_GROUPS;) {
             Hit hit=null;
             for (var keyword:keywords.getOrDefault(words.get(i).term.charAt(0),List.of())) {
@@ -132,12 +151,10 @@ final class Names {
             if (hit==null) { i++; continue; }
             i=hit.next;
             var match=hit.keyword.match;
-            double threshold=hit.keyword.key.length()==1 ? 0.80 : 0.76;
-            if (hit.confidence>=threshold && total+match.ids.size()<=MAX_IDS
-                    && packetBytes+match.packetBytes()<=MAX_PAYLOAD_BYTES && matches.add(match)) {
-                total+=match.ids.size();
-                packetBytes+=match.packetBytes();
-            }
+            // An isolated, finalized block keyword is less ambiguous than a keyword in conversation.
+            boolean isolated=utterance.equals(hit.keyword.key);
+            double threshold=hit.keyword.key.length()==1 ? (isolated?0.70:0.80) : (isolated?0.60:0.76);
+            if (hit.confidence>=threshold) matches.add(match);
         }
         return List.copyOf(matches);
     }

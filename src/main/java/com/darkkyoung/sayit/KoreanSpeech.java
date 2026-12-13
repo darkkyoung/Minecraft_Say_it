@@ -12,7 +12,9 @@ final class KoreanSpeech implements AutoCloseable {
     private final Pointer decoder;
     private final Function result, partial, finish;
 
-    KoreanSpeech(Path config,Set<String> names) throws Exception {
+    KoreanSpeech(Path config,Set<String> names) throws Exception { this(config,names,Set.of()); }
+
+    KoreanSpeech(Path config,Set<String> names,Set<String> fragments) throws Exception {
         Path file=ModelFiles.prepare(config.toAbsolutePath());
         Path cwd=Path.of("").toAbsolutePath();
         // The official launcher starts in gameDir. Relative paths also work with Korean Windows usernames.
@@ -31,6 +33,9 @@ final class KoreanSpeech implements AutoCloseable {
             partial=library.getFunction("vosk_recognizer_partial_result");
             finish=library.getFunction("vosk_recognizer_final_result");
             for (String word:names) add(vocabulary,inModel,word);
+            // Only add fragments already known as whole words in the acoustic model.
+            // Do not segment thousands of arbitrary fragments into meaningless syllables.
+            for(String fragment:fragments) if(inModel.test(fragment)) vocabulary.add(fragment);
             if (vocabulary.isEmpty()) throw new IOException("한국어 블록 사전이 비어 있습니다.");
             // Give normal conversation and confusable non-commands paths in the decoder grammar.
             for (var word:List.of("삭제","안녕하세요","여기","저기","좋아","뭐야","아니","맞아","그래",
@@ -38,7 +43,7 @@ final class KoreanSpeech implements AutoCloseable {
                     "보이네","많네","많아","너무","별로","돌아","돌아서","가자","철수","철학","처리"))
                 add(vocabulary,inModel,word);
             for (String particle:Names.ENDINGS) if (inModel.test(particle)) vocabulary.add(particle);
-            for (String word:names) if (Names.category(word) || word.equals("조약돌") || word.equals("철광석")) {
+            for (String word:names) if (Names.category(word) || word.length()<=3) {
                 for (String particle:Names.ENDINGS) {
                     if (inModel.test(word+particle)) vocabulary.add(word+particle);
                     if (List.of("이","가","은","는","이랑","과","랑","도","만").contains(particle))
@@ -46,7 +51,7 @@ final class KoreanSpeech implements AutoCloseable {
                 }
             }
             for (var phrase:List.of("돌아 가 자","돌아 가자","철수 가","돌 블록","철이 있네","조약돌 이 많네",
-                    "돌이 너무 많아","흙 뭐야","흙이 있네","흙 블록","잔디","잔디가 많네","횃불","횃불이 있네","상자","상자가 있네","낙엽","낙엽이 많네","나뭇잎","나뭇잎이 많네","잎이 있네","참나무 가 보여","광석 이 별로 없네","철 광석 이랑 석탄 광석"))
+                    "돌이 너무 많아","흙 뭐야","흙이 있네","흙 블록","잔디","잔디가 많네","횃불","횃불이 있네","상자","상자가 있네","사암","사암이 있네","테라코타","테라코타가 많네","심층","심층암","심층암이 많네","낙엽","낙엽이 많네","나뭇잎","나뭇잎이 많네","잎이 있네","참나무 가 보여","광석 이 별로 없네","철 광석 이랑 석탄 광석"))
                 add(vocabulary,inModel,phrase);
             for (var metal:List.of("철","석탄","구리","금","다이아몬드","에메랄드","청금석","레드스톤")) {
                 add(vocabulary,inModel,metal+" 광석");

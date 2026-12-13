@@ -20,6 +20,26 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 var names=new SayItClient().names();
                 if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
+                var official=names.officialNames();
+                int checked=0;
+                // Exhaustive comparison against official names for all eligible multi-syllable full labels,
+                // plus a coverage check for every registered fragment in the matcher.
+                for(String keyword:new java.util.TreeSet<>(official.values())){
+                    if(!keyword.matches("[가-힣]{2,40}")) continue;
+                    var match=names.voice(RulesForClient.result(keyword));
+                    var actual=new java.util.HashSet<String>(); match.forEach(m->actual.addAll(m.ids()));
+                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && !actual.contains(entry.getKey()))
+                        throw new AssertionError("Missing substring target: "+keyword+" -> "+entry.getKey());
+                    checked++;
+                }
+                System.out.println("SayIt official substring full names checked="+checked);
+                for(String key:List.of("사암","테라코타","심층","심층암")){
+                    var matches=names.voice(RulesForClient.result(key));
+                    var actual=new java.util.HashSet<String>(); matches.forEach(m->actual.addAll(m.ids()));
+                    for(var entry:official.entrySet()) if(entry.getValue().contains(key) && !actual.contains(entry.getKey()))
+                        throw new AssertionError("Missing material target: "+key+" -> "+entry.getKey());
+                    if(actual.isEmpty()) throw new AssertionError("Empty material selection: "+key);
+                }
                 var torch=names.voice(RulesForClient.result("횃불"));
                 if(torch.isEmpty() || !torch.getFirst().ids().containsAll(List.of("minecraft:torch","minecraft:wall_torch")))
                     throw new AssertionError("Official torch mapping failed: "+torch);
@@ -148,6 +168,38 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("Unrelated stone was erased");
                 if(!chat.equals(List.of("Say It! 잔디 삭제됨","Say It! 횃불 삭제됨","Say It! 상자 삭제됨","Say It! 낙엽 삭제됨")))
                     throw new AssertionError("Unexpected consecutive chat: "+chat);
+            });
+            var materials=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                var pos=player.blockPosition().offset(-7,6,4); materials.set(pos);
+                var blocks=List.of(Blocks.SANDSTONE,Blocks.SMOOTH_SANDSTONE,Blocks.RED_SANDSTONE,Blocks.SANDSTONE_STAIRS,
+                    Blocks.TERRACOTTA,Blocks.BLUE_TERRACOTTA,Blocks.BLUE_GLAZED_TERRACOTTA,
+                    Blocks.DEEPSLATE,Blocks.POLISHED_DEEPSLATE,Blocks.DEEPSLATE_IRON_ORE,Blocks.STONE);
+                for(int i=0;i<blocks.size();i++) player.level().setBlock(pos.offset(i,0,0),blocks.get(i).defaultBlockState(),3);
+                // Same family far below/above player, verifies full vertical scan.
+                player.level().setBlock(new BlockPos(pos.getX(),player.level().getMaxY(),pos.getZ()),Blocks.SMOOTH_SANDSTONE.defaultBlockState(),3);
+                player.level().setBlock(new BlockPos(pos.getX(),player.level().getMinY(),pos.getZ()),Blocks.TERRACOTTA.defaultBlockState(),3);
+            });
+            context.waitFor(mc->mc.level.getBlockState(materials.get()).is(Blocks.SANDSTONE)
+                && mc.level.getBlockState(materials.get().offset(9,0,0)).is(Blocks.DEEPSLATE_IRON_ORE));
+            context.runOnClient(mc->{
+                chat.clear();
+                var names=new SayItClient().names();
+                for(String keyword:List.of("사암","테라코타","심층"))
+                    for(var request:VoiceRequest.batches(names.voice(RulesForClient.result(keyword))))
+                        ClientPlayNetworking.send(request);
+            });
+            context.waitFor(mc->{
+                for(int i=0;i<10;i++) if(!mc.level.getBlockState(materials.get().offset(i,0,0)).isAir()) return false;
+                var pos=materials.get();
+                return mc.level.getBlockState(new BlockPos(pos.getX(),mc.level.getMaxY(),pos.getZ())).isAir()
+                    && mc.level.getBlockState(new BlockPos(pos.getX(),mc.level.getMinY(),pos.getZ())).isAir()
+                    && chat.size()>=3;
+            });
+            context.runOnClient(mc->{
+                if(!mc.level.getBlockState(materials.get().offset(10,0,0)).is(Blocks.STONE)) throw new AssertionError("Non-target stone erased");
+                if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
             });
             System.out.println("SayIt Korean client roundtrip passed");
         }

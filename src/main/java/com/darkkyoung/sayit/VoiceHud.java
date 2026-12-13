@@ -32,6 +32,6 @@ final class VoiceHud {
             label=label.substring(0,label.length()-1);
         int tw=mc.font.width(label);
         g.fill((width-tw)/2-4,y-14,(width+tw)/2+4,y-2,0xA0121215);
-        g.text(mc.font,label,(width-tw)/2,y-12,mic.finalized()?0xFFFFC34D:0xFFF2F2F2,true);
+        g.text(mc.font,label,(width-tw)/2,y-12,mic.finalized()?0xFFFFC34D:mic.rejected()?0xFFFF7777:0xFFF2F2F2,true);
     }
 }
