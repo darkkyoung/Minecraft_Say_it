@@ -27,7 +27,7 @@ public partial class MainWindow
                 RenderTheme();
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 UpdateLayout();
-                var color = ((SolidColorBrush)Background).Color;
+                var color = ((SolidColorBrush)((System.Windows.Controls.DockPanel)Content).Background).Color;
                 Ensure(mode == LauncherTheme.Dark ? color.R < 64 : color.R > 192, "Theme resource update");
                 Ensure(Versions.Template.FindName("PART_Popup", Versions) is not null, "Version selector template");
                 Ensure(ThemeLabel.Text == (mode == LauncherTheme.Dark ? "다크 모드" : "라이트 모드"), "Theme label");

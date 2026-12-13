@@ -1,7 +1,7 @@
 <Window x:Class="SayIt.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Say It! · 설치 및 업데이트" Icon="Assets/sayit.ico"
- Width="760" Height="716" MinWidth="540" MinHeight="420"
+ Width="760" Height="662" MinWidth="540" MinHeight="420"
  Background="{DynamicResource PageBrush}" Foreground="{DynamicResource TextBrush}"
  FontFamily="Malgun Gothic" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True"
  TextOptions.TextFormattingMode="Display" WindowStartupLocation="CenterScreen" Loaded="Start" Closing="OnClosing">
@@ -19,7 +19,7 @@
    </Style>
   </ResourceDictionary>
  </Window.Resources>
- <DockPanel LastChildFill="True">
+ <DockPanel LastChildFill="True" Background="{DynamicResource PageBrush}">
   <Border DockPanel.Dock="Top" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
    <Grid Margin="26,9">
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
