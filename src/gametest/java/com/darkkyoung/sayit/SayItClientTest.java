@@ -8,11 +8,33 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.core.BlockPos;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.EquipmentSlot;
 
 public class SayItClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
+            context.runOnClient(mc->{
+                var names=new SayItClient().names();
+                if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
+                var torch=names.voice(RulesForClient.result("횃불"));
+                if(torch.isEmpty() || !torch.getFirst().ids().containsAll(List.of("minecraft:torch","minecraft:wall_torch")))
+                    throw new AssertionError("Official torch mapping failed: "+torch);
+                var grass=names.voice(RulesForClient.result("잔디"));
+                if(grass.isEmpty() || !grass.getFirst().ids().containsAll(List.of("minecraft:grass_block","minecraft:tall_grass")))
+                    throw new AssertionError("Official grass mapping failed: "+grass);
+                for(String alias:List.of("낙엽","나뭇잎","잎")){
+                    var leaves=names.voice(RulesForClient.result(alias));
+                    if(leaves.isEmpty() || !leaves.getFirst().ids().containsAll(List.of("minecraft:oak_leaves","minecraft:birch_leaves","minecraft:leaf_litter")))
+                        throw new AssertionError("Official leaf alias failed: "+alias+" "+leaves);
+                }
+                var chest=names.voice(RulesForClient.result("상자"));
+                if(chest.isEmpty() || !chest.getFirst().ids().contains("minecraft:chest"))
+                    throw new AssertionError("Official chest mapping failed: "+chest);
+            });
             var at=new AtomicReference<BlockPos>();
             var chat=new java.util.concurrent.CopyOnWriteArrayList<String>();
             ClientReceiveMessageEvents.GAME.register((message,overlay)->{
@@ -22,6 +44,10 @@ public class SayItClientTest implements FabricClientGameTest {
                 var player=server.getPlayerList().getPlayers().getFirst();
                 var pos=player.blockPosition().offset(3,4,1);
                 at.set(pos);
+                player.getInventory().setItem(0,new ItemStack(Items.DIAMOND,5));
+                player.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,9));
+                player.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+                player.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.SHIELD));
                 player.level().setBlock(pos,Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.above(),Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.east(),Blocks.IRON_BLOCK.defaultBlockState(),3);
@@ -38,7 +64,17 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->ClientPlayNetworking.send(new Request("minecraft:iron_ore")));
             context.waitTicks(10);
             context.runOnClient(mc->{if(mc.level.getBlockState(at.get()).isAir()) throw new AssertionError("deleted during countdown");});
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                if(player.getInventory().isEmpty()) throw new AssertionError("inventory cleared before countdown completed");
+            });
             context.waitTicks(70);
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                if(player.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE || !player.getInventory().isEmpty()
+                    || !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty())
+                    throw new AssertionError("challenge start must clear inventory and set adventure mode");
+            });
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
                     throw new AssertionError("deleted before explicit start");
@@ -70,7 +106,60 @@ public class SayItClientTest implements FabricClientGameTest {
                 if (!chat.equals(List.of("Say It! 철 삭제됨")))
                     throw new AssertionError("Unexpected chat: "+chat);
             });
+            // Actual placement, dictionary, request, queue, server deletion and client sync.
+            var fixture=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                var pos=player.blockPosition().offset(-5,4,-5);
+                fixture.set(pos);
+                var level=player.level();
+                level.setBlock(pos,Blocks.GRASS_BLOCK.defaultBlockState(),3);
+                level.setBlock(pos.east().below(),Blocks.DIRT.defaultBlockState(),3);
+                level.setBlock(pos.east(),Blocks.SHORT_GRASS.defaultBlockState(),3);
+                level.setBlock(pos.offset(2,-1,0),Blocks.STONE.defaultBlockState(),3);
+                level.setBlock(pos.offset(2,0,0),Blocks.TORCH.defaultBlockState(),3);
+                var wall=Blocks.WALL_TORCH.defaultBlockState();
+                level.setBlock(pos.offset(3,0,1),Blocks.STONE.defaultBlockState(),3);
+                level.setBlock(pos.offset(3,0,0),wall.setValue(net.minecraft.world.level.block.WallTorchBlock.FACING,net.minecraft.core.Direction.NORTH),3);
+                level.setBlock(pos.offset(4,0,0),Blocks.CHEST.defaultBlockState(),3);
+                level.setBlock(pos.offset(5,0,0),Blocks.OAK_LEAVES.defaultBlockState().setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT,true),3);
+                level.setBlock(pos.offset(6,0,0),Blocks.BIRCH_LEAVES.defaultBlockState().setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT,true),3);
+                level.setBlock(pos.offset(7,0,0),Blocks.STONE.defaultBlockState(),3);
+            });
+            context.waitFor(mc->mc.level.getBlockState(fixture.get()).is(Blocks.GRASS_BLOCK)
+                && mc.level.getBlockState(fixture.get().east()).is(Blocks.SHORT_GRASS)
+                && mc.level.getBlockState(fixture.get().offset(2,0,0)).is(Blocks.TORCH)
+                && mc.level.getBlockState(fixture.get().offset(3,0,0)).is(Blocks.WALL_TORCH)
+                && mc.level.getBlockState(fixture.get().offset(4,0,0)).is(Blocks.CHEST)
+                && mc.level.getBlockState(fixture.get().offset(5,0,0)).is(Blocks.OAK_LEAVES)
+                && mc.level.getBlockState(fixture.get().offset(6,0,0)).is(Blocks.BIRCH_LEAVES));
+            context.runOnClient(mc->{
+                chat.clear();
+                var names=new SayItClient().names();
+                for(String keyword:List.of("잔디","횃불","상자","낙엽"))
+                    ClientPlayNetworking.send(new VoiceRequest(names.voice(RulesForClient.result(keyword))));
+            });
+            context.waitFor(mc->{
+                for(int i=0;i<=6;i++) if(!mc.level.getBlockState(fixture.get().offset(i,0,0)).isAir()) return false;
+                return chat.size()>=4;
+            });
+            context.runOnClient(mc->{
+                if(!mc.level.getBlockState(fixture.get().offset(7,0,0)).is(Blocks.STONE))
+                    throw new AssertionError("Unrelated stone was erased");
+                if(!chat.equals(List.of("Say It! 잔디 삭제됨","Say It! 횃불 삭제됨","Say It! 상자 삭제됨","Say It! 낙엽 삭제됨")))
+                    throw new AssertionError("Unexpected consecutive chat: "+chat);
+            });
             System.out.println("SayIt Korean client roundtrip passed");
         }
+    }
+}
+
+final class RulesForClient {
+    static String result(String word) {
+        var root=new com.google.gson.JsonObject();
+        root.addProperty("text",word);
+        var token=new com.google.gson.JsonObject(); token.addProperty("word",word);token.addProperty("conf",0.99);
+        var list=new com.google.gson.JsonArray();list.add(token);root.add("result",list);
+        return root.toString();
     }
 }

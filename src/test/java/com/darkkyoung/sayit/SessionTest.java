@@ -8,7 +8,7 @@ class SessionTest {
    assertTrue(s.confirm());assertFalse(s.change("16"));
    for(int i=0;i<59;i++)assertFalse(s.tick());
    assertTrue(s.tick());assertTrue(s.running());assertEquals(64,s.size);assertTrue(s.hold);assertTrue(s.drops);
-   var other=new Session();assertFalse(other.running());assertEquals(48,other.size);assertTrue(other.protect);
+   var other=new Session();assertFalse(other.running());assertEquals(48,other.size);assertFalse(other.protect);
    s.reset();assertFalse(s.running());
  }
  @Test void sizes(){

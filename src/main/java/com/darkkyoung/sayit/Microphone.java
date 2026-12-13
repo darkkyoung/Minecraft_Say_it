@@ -114,7 +114,11 @@ final class Microphone {
                             boolean complete=result!=null;
                             var matches=complete?dict.voice(result):List.<Names.Match>of();
                             String raw=complete?readText(result,"text"):partial;
-                            if (complete) { hasPartial=false; endpoint.reset(); }
+                            if (complete) {
+                                if (!raw.isBlank() && matches.isEmpty())
+                                    org.slf4j.LoggerFactory.getLogger("SayIt").debug("Final speech had no accepted keyword");
+                                hasPartial=false; endpoint.reset();
+                            }
                             dispatch.accept(()->{
                                 if (epoch.get()!=generation || paused || stamp!=discontinuity) return;
                                 showFrame(volume,raw,complete,!matches.isEmpty());
