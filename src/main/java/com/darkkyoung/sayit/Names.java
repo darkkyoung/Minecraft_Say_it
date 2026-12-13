@@ -97,6 +97,28 @@ final class Names {
             entries.put("돌블록",new Match("돌",List.of("minecraft:stone")));
             spoken.add("돌블록");
         }
+        // Short Korean words often have identical audible final consonants (흙/흑, 잎/입).
+        // Expand pronunciation spellings only for real standalone names and explicit families.
+        // Exact official names and existing fragments always win over approximate spellings.
+        var pronunciation=new TreeMap<String,List<Match>>();
+        for(String key:spoken){
+            if(key.length()>3 || (!byName.containsKey(key) && !FAMILIES.contains(key))) continue;
+            var original=entries.get(key);
+            if(original==null) continue;
+            for(String alias:pronunciationVariants(key)){
+                if(entries.containsKey(alias) || NON_KEYWORDS.contains(alias) || ENDINGS.contains(alias)) continue;
+                pronunciation.computeIfAbsent(alias,k->new ArrayList<>()).add(original);
+            }
+        }
+        pronunciation.forEach((alias,candidates)->{
+            var ids=new TreeSet<String>();
+            candidates.forEach(m->ids.addAll(m.ids()));
+            // Ambiguous sound selects the union instead of arbitrarily losing a target.
+            String label=candidates.stream().map(Match::label).distinct().count()==1
+                ? candidates.getFirst().label() : alias;
+            entries.put(alias,new Match(label,List.copyOf(ids)));
+            spoken.add(alias);
+        });
         spoken.retainAll(entries.keySet());
         grammar=Collections.unmodifiableSet(spoken);
         var extra=new TreeSet<>(entries.keySet()); extra.removeAll(spoken);
@@ -106,6 +128,36 @@ final class Names {
             index.computeIfAbsent(entry.getKey().charAt(0),k->new ArrayList<>()).add(new Keyword(entry.getKey(),entry.getValue()));
         index.values().forEach(list->list.sort(Comparator.comparingInt((Keyword k)->k.key.length()).reversed()));
         keywords=index;
+    }
+
+    // Unicode Hangul jongseong indexes grouped by approximate syllable-final sound.
+    // Only the final syllable is changed; this is not general fuzzy edit distance.
+    private static List<String> pronunciationVariants(String key) {
+        int syllable=key.charAt(key.length()-1)-0xAC00;
+        if(syllable<0 || syllable>=11172) return List.of();
+        int tail=syllable%28;
+        if(tail==0) return List.of();
+        int[][] groups={
+            {1,2,3,9,24},       // ㄱ, ㄲ, ㄳ, ㄺ, ㅋ
+            {4,5,6},            // ㄴ, ㄵ, ㄶ
+            {7,19,20,22,23,25,27}, // ㄷ, ㅅ, ㅆ, ㅈ, ㅊ, ㅌ, ㅎ
+            {8,11,12,13,15},    // ㄹ, ㄼ, ㄽ, ㄾ, ㅀ
+            {16,10},           // ㅁ, ㄻ
+            {17,14,18,26},     // ㅂ, ㄿ, ㅄ, ㅍ
+            {21}               // ㅇ
+        };
+        var aliases=new ArrayList<String>();
+        for(int[] group:groups){
+            if(java.util.Arrays.stream(group).noneMatch(x->x==tail)) continue;
+            // Single syllables get all similar spellings; longer keys only the usual
+            // neutralized final to avoid an unnecessarily large recognition grammar.
+            for(int i=0;i<(key.length()==1?group.length:1);i++){
+                int variant=group[i];
+                if(variant!=tail) aliases.add(key.substring(0,key.length()-1)+(char)(0xAC00+syllable-tail+variant));
+            }
+            break;
+        }
+        return aliases;
     }
 
     // Common spoken names that need not occur verbatim in localized block names.

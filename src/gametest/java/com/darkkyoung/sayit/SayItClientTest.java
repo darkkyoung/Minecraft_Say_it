@@ -252,6 +252,34 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("Unrelated stone erased");
                 if(!chat.contains("Say It! 안산암 삭제됨")) throw new AssertionError("Noisy transcript chat "+chat);
             });
+            // User report: recognized 흑, not the written block name 흙.
+            var soil=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var pos=p.blockPosition().offset(-3,8,-4); soil.set(pos);
+                p.level().setBlock(pos,Blocks.DIRT.defaultBlockState(),3);
+                p.level().setBlock(pos.east(),Blocks.COARSE_DIRT.defaultBlockState(),3);
+                p.level().setBlock(pos.east().east(),Blocks.OBSIDIAN.defaultBlockState(),3);
+            });
+            context.waitFor(mc->mc.level.getBlockState(soil.get()).is(Blocks.DIRT)
+                && mc.level.getBlockState(soil.get().east()).is(Blocks.COARSE_DIRT));
+            context.runOnClient(mc->{
+                chat.clear();
+                var names=new SayItClient().names();
+                if(!names.words().contains("흑")) throw new AssertionError("Pronunciation alias absent from grammar");
+                var selected=names.voice("{\"text\":\"흑\"}");
+                if(selected.size()!=1 || !selected.getFirst().label().equals("흙") ||
+                    !selected.getFirst().ids().containsAll(List.of("minecraft:dirt","minecraft:coarse_dirt")))
+                    throw new AssertionError("Official soil pronunciation alias failed: "+selected);
+                for(var request:VoiceRequest.batches(selected)) ClientPlayNetworking.send(request);
+            });
+            context.waitFor(mc->mc.level.getBlockState(soil.get()).isAir()
+                && mc.level.getBlockState(soil.get().east()).isAir() && !chat.isEmpty());
+            context.runOnClient(mc->{
+                if(!mc.level.getBlockState(soil.get().east().east()).is(Blocks.OBSIDIAN))
+                    throw new AssertionError("흑 incorrectly erased 흑요석");
+                if(!chat.equals(List.of("Say It! 흙 삭제됨"))) throw new AssertionError("Soil alias chat "+chat);
+            });
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }
