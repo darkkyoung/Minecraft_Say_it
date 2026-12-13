@@ -1,0 +1,4 @@
+Say It! uses the Vosk API by Alpha Cephei (Apache License 2.0).
+https://github.com/alphacep/vosk-api
+The prebuilt Vosk Java library and its native components are packaged as a nested JAR.
+The Korean speech model is installed separately from https://alphacephei.com/vosk/models.

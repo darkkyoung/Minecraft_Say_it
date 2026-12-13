@@ -22,10 +22,17 @@ jobs:
         with:
           gradle-version: '9.8.0'
       - run: gradle build --no-daemon --stacktrace
+      - name: Prepare Mesa CPU graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers xvfb
       - name: Check Korean command in a real client
+        timeout-minutes: 9
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           SDL_VIDEO_DRIVER: x11
+          JAVA_TOOL_OPTIONS: '-Drenderpearl.vulkan.allowcpudevice=true'
         run: |
           gradle downloadAssets --no-daemon
-          xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon
+          xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon | tee client.log
+          grep -F 'SayIt Korean client roundtrip passed' client.log

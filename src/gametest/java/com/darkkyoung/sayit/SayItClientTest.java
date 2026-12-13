@@ -25,6 +25,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 if (mc.level.getBlockState(at.get().above()).getBlock()!=Blocks.DEEPSLATE_IRON_ORE)
                     throw new AssertionError("compound ore was deleted");
             });
+            System.out.println("SayIt Korean client roundtrip passed");
         }
     }
 }
