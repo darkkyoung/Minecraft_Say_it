@@ -2,7 +2,7 @@
 
 **마이크에 블록 이름을 말하면 플레이어 주변에서 해당 블록이 사라집니다. 기본 범위는 48 × 48 × 48칸입니다.**
 
-[**SayIt-Setup.exe 다운로드**](https://github.com/darkkyoung/Minecraft_Say_it/releases/download/dev-mc26.4-2-9b97d9222feb/SayIt-Setup.exe) · [26.4 시험 결과](VALIDATION.md)
+[**SayIt-Setup.exe 다운로드**](https://github.com/darkkyoung/Minecraft_Say_it/releases) · [26.4 시험 결과](VALIDATION.md)
 
 [버전별 배포 목록](https://github.com/darkkyoung/Minecraft_Say_it/releases) · [빌드 및 호환성 검사](https://github.com/darkkyoung/Minecraft_Say_it/actions/workflows/release.yml) · [개발 및 검증](DEVELOPMENT.md)
 
@@ -11,6 +11,14 @@
 
 ## Phase 4 · 시작 메뉴 (0.2.0-alpha.1)
 월드 접속 시 환영 및 소개, 클릭형 [게임 시작] → 설정 → [설정 완료 · 시작] → 3초 카운트다운을 표시합니다. 시작 전에 음성 및 텍스트 삭제가 모두 잠깁니다. 기본 48³, 16/32/48/64³ 선택, 상시 인식 또는 B 키를 누르는 동안 인식, 드롭 및 블록 엔티티 보호 선택. 보호 OFF는 데이터 손실 가능성이 있습니다. 기술 블록은 항상 제외됩니다. 시작하면 마이크를 열며 V로 끌 수 있습니다. /sayit 으로 메뉴를 다시 열고 게임 종료를 선택할 수 있습니다. 연결 종료 시 세션을 초기화하며 월드나 인벤토리는 초기화하지 않습니다. 엔더 드래곤은 자유 목표이며 별도 승리 판정은 없습니다. 서버에서는 기존 권한 제한이 유지됩니다.
+
+## Windows 런처
+
+![Say It! 플레이 콘셉트 아트](launcher/Brand/gameplay-hero.jpg)
+
+상단에는 AI로 만든 플레이 콘셉트 이미지를, 하단에는 버전 선택과 설치·업데이트를 배치했습니다. Windows 테마로 처음 열리며, 우측 상단에서 바꾼 라이트·다크 모드가 저장됩니다. 공식 런처의 `Say It! <버전>` 프로필에도 같은 블록 아이콘이 표시됩니다.
+
+기존 EXE의 **새로 고침**은 모드 배포 목록을 갱신합니다. 새 런처 화면을 쓰려면 배포 페이지에서 새 `SayIt-Setup.exe`를 한 번 받아 교체한 뒤, 기존 버전에서 **업데이트** 또는 **확인 및 복구**를 누르세요. 공식 런처와 게임을 먼저 닫으면 관리되는 게임 폴더와 월드를 유지한 채 프로필 아이콘도 갱신합니다.
 
 ## 처음 시작하기
 

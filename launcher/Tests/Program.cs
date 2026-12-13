@@ -12,6 +12,24 @@ static void Reject(Action work) {
     throw new Exception("Invalid input accepted");
 }
 
+if (args.Length > 0 && args[0] == "--appearance") {
+    string scratch = Directory.CreateTempSubdirectory("SayIt-theme-").FullName;
+    try {
+        var path = Path.Combine(scratch, "preferences", "theme.txt");
+        var preference = new LauncherAppearance(path);
+        Check(preference.Read() is null, "defaults to the Windows setting");
+        foreach (var mode in new[] { LauncherTheme.Light, LauncherTheme.Dark }) {
+            Check(preference.Save(mode), "save preference");
+            Check(new LauncherAppearance(path).Read() == mode, "theme persists across launcher sessions");
+        }
+        File.WriteAllText(path, "not a theme");
+        Check(preference.Read() is null, "invalid setting falls back");
+        Check(!new LauncherAppearance(Path.Combine(path, "theme.txt")).Save(LauncherTheme.Dark), "unwritable setting is non-fatal");
+        Console.WriteLine("PASS launcher theme defaults, light/dark persistence, and invalid preference fallback");
+    } finally { Directory.Delete(scratch, true); }
+    return;
+}
+
 if (args.Length>0 && args[0]=="--online") {
     using var d=new Downloads();
     var client=new ReleaseClient(d);
@@ -49,6 +67,8 @@ string tmp=Directory.CreateTempSubdirectory("SayIt-tests-").FullName;
 try {
     var inst=Prepare(tmp,m);
     var p=inst.ProfilePaths().First();
+    var store = Path.Combine(tmp, "launcher_profiles_microsoft_store.json");
+    File.WriteAllText(store, File.ReadAllText(p));
     var fake=new PayloadSource(files);
     using var dl=new Downloads(fake);
     var install=new Installer(dl,()=>{});
@@ -56,10 +76,22 @@ try {
     Check(inst.Healthy(m),"installed");
     Check(JsonNode.Parse(File.ReadAllText(p))!["profiles"]!["other"]!["name"]!.ToString()=="기존 월드","profiles retained");
     Check(fake.Hits==files.Count,"real bundle checked");
+    var icon = ReadIcon(p, inst.ProfileKey);
+    Check(icon.StartsWith("data:image/png;base64,", StringComparison.Ordinal), "custom profile icon URI");
+    var png = Convert.FromBase64String(icon["data:image/png;base64,".Length..]);
+    Check(png.AsSpan(0,8).SequenceEqual(new byte[] { 137,80,78,71,13,10,26,10 }) &&
+        System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16,4)) == 64 &&
+        System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20,4)) == 64, "64×64 PNG");
+    Check(ReadIcon(store, inst.ProfileKey) == icon, "Microsoft Store profile icon");
+    SetIcon(p, inst.ProfileKey, "Grass"); // Legacy default must migrate on an otherwise identical repair.
+    SetIcon(store, inst.ProfileKey, "Red_Bed"); // A user's custom icon should be retained.
     var save=Path.Combine(inst.Instance,"saves","keep.dat");
     File.WriteAllText(save,"world");
     await install.Install(inst,m);
     Check(fake.Hits==files.Count && File.ReadAllText(save)=="world","idempotent, saves untouched");
+    Check(ReadIcon(p, inst.ProfileKey) == icon, "legacy Grass migrates");
+    Check(ReadIcon(store, inst.ProfileKey) == "Red_Bed", "user-selected icon retained");
+    Check(ReadIcon(p, "other") == "" && ReadIcon(store, "other") == "", "other profiles unchanged");
     var other=new Installation(tmp,"27.7.9");
     Check(inst.Instance!=other.Instance && inst.ProfileKey!=other.ProfileKey,"version isolation");
     Reject(()=>other.CheckVersion(m));
@@ -81,6 +113,14 @@ try {
     Check(rejected && File.ReadAllText(mod)=="manual change","foreign file preserved");
     Console.WriteLine("PASS bundle, install, update, profile retention, rollback, version isolation, repair, tamper checks");
 } finally { Directory.Delete(tmp,true); }
+
+static string ReadIcon(string path, string key) =>
+    JsonNode.Parse(File.ReadAllText(path))?["profiles"]?[key]?["icon"]?.GetValue<string>() ?? "";
+static void SetIcon(string path, string key, string icon) {
+    var doc = JsonNode.Parse(File.ReadAllText(path))!;
+    doc["profiles"]![key]!["icon"] = icon;
+    File.WriteAllText(path, doc.ToJsonString());
+}
 
 static Installation Prepare(string dir,ReleaseManifest m) {
     var inst=new Installation(dir,m.MinecraftVersion);
