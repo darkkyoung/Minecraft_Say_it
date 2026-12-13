@@ -22,7 +22,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 public final class SayItClient implements ClientModInitializer {
     private final Microphone mic=new Microphone();
     private Names names;
-    private boolean running, hold;
+    private boolean running, hold, wantAssist;
     private final VoiceHud voiceHud=new VoiceHud(mic);
 
     public void onInitializeClient() {
@@ -50,7 +50,10 @@ public final class SayItClient implements ClientModInitializer {
                     .executes(c->help())
                     .then(literal("test").executes(c->change(Microphone.Mode.TEST)))
                     .then(literal("on").executes(c->change(Microphone.Mode.LIVE)))
-                    .then(literal("off").executes(c->change(Microphone.Mode.OFF))))
+                    .then(literal("off").executes(c->change(Microphone.Mode.OFF)))
+                    .then(literal("model")
+                        .then(literal("vosk").executes(c->selectVoice(false)))
+                        .then(literal("hybrid").executes(c->selectVoice(true)))))
                 .then(literal("delete").then(argument("block",StringArgument.greedyString())
                     .executes(c->erase(StringArgument.getString(c,"block")))))));
         ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; running=false; hold=false;});
@@ -74,9 +77,17 @@ public final class SayItClient implements ClientModInitializer {
         return 1;
     }
     private int help() {
-        message("마이크 "+mic.label()+"  ·  /sayit mic test | on | off  ·  /sayit delete 철 광석");
-        message("V를 누르면 음성 삭제가 켜지거나 꺼집니다. 설정된 범위의 블록을 영구 삭제합니다.");
+        message("마이크 "+mic.label()+"  ·  /sayit mic test | on | off  ·  model vosk | hybrid");
         return 1;
+    }
+    private int selectVoice(boolean hybrid) {
+        if (hybrid && !SenseVoiceAssist.supported()) {
+            message("보조 모델은 Windows·Linux x64에서 지원합니다.");
+            return 0;
+        }
+        wantAssist=hybrid;
+        message(hybrid?"보조 모델 테스트 · 첫 실행에 약 239 MB 다운로드 · 삭제 없음":"Vosk 테스트 · 삭제 없음");
+        return change(Microphone.Mode.TEST);
     }
     Names names() {
         if (names!=null) return names;
@@ -112,7 +123,7 @@ public final class SayItClient implements ClientModInitializer {
         }
         Names dict=names();
         if (dict==null) return 0;
-        mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,
+        mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,wantAssist,
                 Minecraft.getInstance()::execute,matches->{
                     if (running && ClientPlayNetworking.canSend(VoiceRequest.TYPE))
                         for(var request:VoiceRequest.batches(matches)) ClientPlayNetworking.send(request);

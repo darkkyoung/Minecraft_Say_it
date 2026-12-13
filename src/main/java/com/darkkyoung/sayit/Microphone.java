@@ -15,7 +15,7 @@ final class Microphone {
     private volatile boolean paused;
     private volatile long discontinuity;
     private Mode mode=Mode.OFF;
-    private boolean ready;
+    private boolean ready, assisted;
     private Thread worker;
     private float level;
     private String transcript="", error="";
@@ -32,6 +32,7 @@ final class Microphone {
     String error() { return System.nanoTime()-errorAt<5_000_000_000L?error:""; }
     boolean paused() { return paused; }
     boolean ready() { return ready; }
+    String testLabel() { return assisted?"보조 테스트":"테스트"; }
     private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
     private void showFrame(float input,String raw,boolean complete,boolean accepted) {
         level=input>=level?input:level*0.72f+input*0.28f;
@@ -50,7 +51,7 @@ final class Microphone {
     void stop() {
         epoch.incrementAndGet();
         mode=Mode.OFF;
-        ready=false;
+        ready=false; assisted=false;
         clearVisual(); error=""; errorAt=0;
         var line=active;
         if (line!=null) line.close();
@@ -63,7 +64,21 @@ final class Microphone {
         } catch(RuntimeException e){return "";}
     }
 
-    void start(Mode choice,Path config,Names dict,Consumer<Runnable> dispatch,
+    private SenseVoiceAssist openAssist(Path config,long generation,Consumer<Runnable> dispatch) {
+        try { return SenseVoiceAssist.open(config,()->epoch.get()==generation); }
+        catch(Exception | LinkageError ex) { reportAssistFailure(generation,dispatch,ex); return null; }
+    }
+
+    private void reportAssistFailure(long generation,Consumer<Runnable> dispatch,Throwable ex) {
+        dispatch.accept(()->{
+            if(epoch.get()!=generation) return;
+            assisted=false;
+            error="보조 모델 실패 · Vosk 사용"; errorAt=System.nanoTime();
+            org.slf4j.LoggerFactory.getLogger("SayIt").warn("SenseVoice unavailable. Vosk is still active.",ex);
+        });
+    }
+
+    void start(Mode choice,Path config,Names dict,boolean wantAssist,Consumer<Runnable> dispatch,
                Consumer<List<Names.Match>> submit) {
         stop();
         if (choice==Mode.OFF) return;
@@ -74,7 +89,8 @@ final class Microphone {
             try {
                 if (previous!=null) previous.join();
                 if (epoch.get()!=generation) return;
-                try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments())) {
+                try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments());
+                     var assist=wantAssist?openAssist(config,generation,dispatch):null) {
                     if (epoch.get()!=generation) return;
                     var fmt=new AudioFormat(16000,16,1,true,false);
                     try (var line=AudioSystem.getTargetDataLine(fmt)) {
@@ -83,13 +99,14 @@ final class Microphone {
                         if (epoch.get()!=generation) return;
                         line.start();
                         dispatch.accept(()->{
-                            if (epoch.get()==generation) ready=true;
+                            if (epoch.get()==generation) { ready=true; assisted=assist!=null; }
                         });
                         long lastReset=discontinuity;
                         byte[] frame=new byte[1280];
                         int partialCounter=0;
                         boolean hasPartial=false;
                         var endpoint=new SpeechEndpoint();
+                        ShortSpeechAudio shortAudio=assist==null?null:new ShortSpeechAudio();
                         while (epoch.get()==generation && line.isOpen()) {
                             int n=line.read(frame,0,frame.length);
                             if (n<=0) break;
@@ -98,6 +115,7 @@ final class Microphone {
                                 if (stamp!=lastReset) {
                                     speech.reset();
                                     endpoint.resetInput();
+                                    if(shortAudio!=null) shortAudio.reset();
                                     hasPartial=false;
                                     lastReset=stamp;
                                 }
@@ -105,6 +123,7 @@ final class Microphone {
                             }
                             float volume=AudioMeter.level(frame,n);
                             endpoint.update(frame,n,volume);
+                            if(shortAudio!=null) shortAudio.accept(frame,n);
                             String result=speech.accept(frame,n), partial="";
                             // Partial text may accelerate the endpoint, never select a block to erase.
                             if (result==null && ++partialCounter%2==0) {
@@ -116,14 +135,32 @@ final class Microphone {
                             var matches=complete?dict.voice(result):List.<Names.Match>of();
                             String raw=complete?readText(result,"text"):partial;
                             if (complete) {
+                                if (shortAudio!=null) {
+                                    float[] clip=matches.isEmpty()?shortAudio.clip():null;
+                                    shortAudio.reset();
+                                    if(clip!=null && epoch.get()==generation && !paused && stamp==discontinuity) {
+                                        try {
+                                            String heard=assist.transcribe(clip);
+                                            if(!heard.isEmpty()) {
+                                                matches=dict.voice("{\"text\":\"흙\"}");
+                                                if(!matches.isEmpty()) raw=heard;
+                                            }
+                                        } catch (RuntimeException | LinkageError ex) {
+                                            shortAudio=null;
+                                            reportAssistFailure(generation,dispatch,ex);
+                                        }
+                                    }
+                                }
                                 if (!raw.isBlank() && matches.isEmpty())
                                     org.slf4j.LoggerFactory.getLogger("SayIt").debug("Final speech had no accepted keyword");
                                 hasPartial=false; endpoint.reset();
                             }
+                            String shown=raw;
+                            var accepted=matches;
                             dispatch.accept(()->{
                                 if (epoch.get()!=generation || paused || stamp!=discontinuity) return;
-                                showFrame(volume,raw,complete,!matches.isEmpty());
-                                if (choice==Mode.LIVE && !matches.isEmpty()) submit.accept(matches);
+                                showFrame(volume,shown,complete,!accepted.isEmpty());
+                                if (choice==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
                             });
                         }
                         if (epoch.get()==generation) throw new IllegalStateException("입력 장치 연결 끊김");

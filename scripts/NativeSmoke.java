@@ -29,5 +29,12 @@ public final class NativeSmoke {
             speech.reset();
         }
         System.out.println("Packaged decoder and Korean model OK");
+        if (SenseVoiceAssist.supported()) {
+            try (var assist=SenseVoiceAssist.open(Path.of("voice"),()->true)) {
+                if(!assist.transcribe(new float[8000]).isBlank())
+                    throw new AssertionError("SenseVoice supplied a dirt command from silence");
+            }
+            System.out.println("Packaged SenseVoice runtime and verified local weights OK");
+        }
     }
 }

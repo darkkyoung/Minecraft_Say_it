@@ -1,0 +1,68 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+// Pin official sherpa-onnx release artifacts and only bundle the JNI targets we test/support.
+def artifacts = [
+    'sherpa-onnx-v1.13.2.jar': '772f04285e57f854b60847c5e5b8b93debaee68fdec644fb49c331c18a083443',
+    'sherpa-onnx-native-lib-win-x64-v1.13.2.jar': '629928c69f2c1d19cac7c2e17245c002b092ce33703ce6f0d9cf341da01f9775',
+    'sherpa-onnx-native-lib-linux-x64-v1.13.2.jar': '6b9e96bc9d13ca9080eeb65010d5c3cbed1b29848a3b890ad62e2c7f31072eb7',
+]
+def notices = [
+    'onnxruntime-LICENSE.txt': ['LICENSE', '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c'],
+    'onnxruntime-ThirdPartyNotices.txt': ['ThirdPartyNotices.txt', '0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2'],
+]
+def filesToFetch = artifacts.collectEntries { name, sha ->
+    [name, ["https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.2/${name}", sha]]
+} + notices.collectEntries { name, notice ->
+    [name, ["https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/${notice[0]}", notice[1]]]
+}
+def directory = layout.buildDirectory.dir('voice-runtime')
+def javaApi = directory.map { it.file('sherpa-onnx-v1.13.2.jar') }
+def runtime = tasks.register('prepareVoiceRuntime') {
+    inputs.property('sources', filesToFetch)
+    outputs.files(directory.map { d -> filesToFetch.keySet().collect { d.file(it) } })
+    doLast {
+        def dest = directory.get().asFile.toPath()
+        Files.createDirectories(dest)
+        def digest = { path ->
+            HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256')
+                .digest(Files.readAllBytes(path)))
+        }
+        filesToFetch.each { name, spec ->
+            def (url, sha) = spec
+            def target = dest.resolve(name)
+            if (!Files.isRegularFile(target) || digest(target) != sha) {
+                def temp = Files.createTempFile(dest, 'download-', '.jar')
+                try {
+                    def connection = URI.create(url.toString()).toURL().openConnection()
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 30000
+                    connection.inputStream.withCloseable { input ->
+                        Files.copy(input, temp, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                    if (digest(temp) != sha) throw new GradleException("Unexpected sherpa-onnx archive hash: ${name}")
+                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+                } finally {
+                    Files.deleteIfExists(temp)
+                }
+            }
+        }
+    }
+}
+dependencies {
+    compileOnly files(javaApi)
+    testRuntimeOnly files(javaApi)
+}
+tasks.named('compileJava') { dependsOn(runtime) }
+tasks.named('jar') {
+    dependsOn(runtime)
+    from({ artifacts.keySet().collect { zipTree(directory.get().file(it).asFile) } }) {
+        include 'com/k2fsa/sherpa/onnx/**', 'sherpa-onnx/native/**'
+    }
+    from({ notices.keySet().collect { directory.get().file(it).asFile } }) { into 'META-INF' }
+    from('VOSK-LICENSE.md') {
+        into 'META-INF'
+        rename { 'sherpa-onnx-APACHE-2.0.txt' }
+    }
+}
