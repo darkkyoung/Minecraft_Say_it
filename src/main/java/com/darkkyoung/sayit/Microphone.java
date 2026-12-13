@@ -1,6 +1,7 @@
 package com.darkkyoung.sayit;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import javax.sound.sampled.*;
@@ -62,7 +63,7 @@ final class Microphone {
     }
 
     void start(Mode choice,Path config,Names dict,Consumer<Runnable> dispatch,
-               Consumer<String> submit) {
+               Consumer<List<Names.Match>> submit) {
         stop();
         if (choice==Mode.OFF) return;
         mode=choice;
@@ -76,7 +77,7 @@ final class Microphone {
                     if (epoch.get()!=generation) return;
                     var fmt=new AudioFormat(16000,16,1,true,false);
                     try (var line=AudioSystem.getTargetDataLine(fmt)) {
-                        line.open(fmt,6400);
+                        line.open(fmt,5120);
                         active=line;
                         if (epoch.get()!=generation) return;
                         line.start();
@@ -84,27 +85,40 @@ final class Microphone {
                             if (epoch.get()==generation) ready=true;
                         });
                         long lastReset=discontinuity;
-                        byte[] frame=new byte[1600];
+                        byte[] frame=new byte[1280];
                         int partialCounter=0;
+                        boolean hasPartial=false;
+                        var endpoint=new SpeechEndpoint();
                         while (epoch.get()==generation && line.isOpen()) {
                             int n=line.read(frame,0,frame.length);
                             if (n<=0) break;
                             long stamp=discontinuity;
                             if (paused || stamp!=lastReset) {
-                                if (stamp!=lastReset) { speech.reset(); lastReset=stamp; }
+                                if (stamp!=lastReset) {
+                                    speech.reset();
+                                    endpoint.reset();
+                                    hasPartial=false;
+                                    lastReset=stamp;
+                                }
                                 continue;
                             }
                             float volume=AudioMeter.level(frame,n);
-                            String result=speech.accept(frame,n);
+                            endpoint.update(volume,n/32);
+                            String result=speech.accept(frame,n), partial="";
+                            // Partial text may accelerate the endpoint, never select a block to erase.
+                            if (result==null && ++partialCounter%2==0) {
+                                partial=readText(speech.partial(),"partial");
+                                hasPartial=!partial.isBlank();
+                            }
+                            if (result==null && endpoint.ready(hasPartial)) result=speech.finish();
                             boolean complete=result!=null;
-                            String id=complete?dict.voice(result):"";
-                            // Partial text is display-only; only a final validated result can erase.
-                            String raw=complete?readText(result,"text"):
-                                (++partialCounter%2==0?readText(speech.partial(),"partial"):"");
+                            var matches=complete?dict.voice(result):List.<Names.Match>of();
+                            String raw=complete?readText(result,"text"):partial;
+                            if (complete) { hasPartial=false; endpoint.reset(); }
                             dispatch.accept(()->{
                                 if (epoch.get()!=generation || paused || stamp!=discontinuity) return;
-                                showFrame(volume,raw,complete,!id.isEmpty());
-                                if (choice==Mode.LIVE && complete && !id.isEmpty()) submit.accept(id);
+                                showFrame(volume,raw,complete,!matches.isEmpty());
+                                if (choice==Mode.LIVE && !matches.isEmpty()) submit.accept(matches);
                             });
                         }
                         if (epoch.get()==generation) throw new IllegalStateException("입력 장치 연결 끊김");

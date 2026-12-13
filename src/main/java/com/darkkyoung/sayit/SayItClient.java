@@ -97,11 +97,17 @@ public final class SayItClient implements ClientModInitializer {
     }
     private int change(Microphone.Mode mode) {
         if (mode==Microphone.Mode.OFF) { mic.stop(); return 1; }
-        if (mode==Microphone.Mode.LIVE && (!supported() || !running)) {message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
+        if (mode==Microphone.Mode.LIVE) {
+            if (!running) {message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
+            if (!ClientPlayNetworking.canSend(VoiceRequest.TYPE)) {message("서버의 Say It! 모드를 업데이트하세요.");return 0;}
+        }
         Names dict=names();
         if (dict==null) return 0;
         mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,
-                Minecraft.getInstance()::execute,this::send);
+                Minecraft.getInstance()::execute,matches->{
+                    if (running && ClientPlayNetworking.canSend(VoiceRequest.TYPE))
+                        ClientPlayNetworking.send(new VoiceRequest(matches));
+                });
         return 1;
     }
     private boolean supported() {

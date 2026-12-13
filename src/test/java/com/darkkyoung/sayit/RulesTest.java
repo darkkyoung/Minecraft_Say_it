@@ -24,24 +24,102 @@ class RulesTest {
         assertEquals(384*2304,Cube.split(0,-64,0,-64,319).stream().mapToInt(Cube.Part::volume).sum());
         assertEquals(384*2304,Cube.split(0,319,0,-64,319).stream().mapToInt(Cube.Part::volume).sum());
     }
-    @Test void onlyCompleteAndUnambiguousNames() {
+    @Test void nearbySectionsComeFirst() {
+        var parts=Cube.split(-1,46,23,-64,319,48);
+        assertEquals(0,parts.getFirst().distanceSquared(-1,46,23));
+        long last=-1;
+        for (var part:parts) {
+            long distance=part.distanceSquared(-1,46,23);
+            assertTrue(last<=distance);
+            last=distance;
+        }
+    }
+
+    private static Names dictionary() {
         var n=new Names();
         n.add("minecraft:stone","돌");
         n.add("minecraft:cobblestone","조약돌");
+        n.add("minecraft:stonecutter","석재 절단기");
+        n.add("minecraft:grindstone","숫돌");
         n.add("minecraft:iron_ore","철 광석");
+        n.add("minecraft:deepslate_iron_ore","심층암 철 광석");
+        n.add("minecraft:iron_bars","철창살");
+        n.add("minecraft:iron_block","철 블록");
+        n.add("minecraft:coal_ore","석탄 광석");
+        n.add("minecraft:deepslate_coal_ore","심층암 석탄 광석");
+        n.add("minecraft:oak_log","참나무 원목");
+        n.add("minecraft:oak_planks","참나무 판자");
+        n.add("minecraft:birch_log","자작나무 원목");
+        return n;
+    }
+
+    @Test void typedNamesStayExactAndUnambiguous() {
+        var n=dictionary();
         assertEquals("minecraft:iron_ore",n.text(" 철광석 "));
         assertEquals("minecraft:stone",n.text("stone"));
-        assertEquals("minecraft:cobblestone",n.voice(result("조약 돌",0.95)));
-        assertEquals("minecraft:stone",n.voice(result("돌 삭제",0.93)));
-        assertEquals("minecraft:stone",n.voice(result("돌 블록",1)));
-        assertEquals("",n.voice(result("돌",0.55)));
-        assertEquals("",n.voice(result("돌 많다",1)));
-        assertEquals("",n.voice("{\"partial\":\"돌\"}"));
-        assertEquals("",n.text("돌괴물"));
-        n.add("minecraft:other","돌");
-        assertEquals("",n.voice(result("돌",1)));
+        assertEquals("",n.text("철이 있네"));
+        n.add("minecraft:other","철 광석");
+        assertEquals("",n.text("철 광석"));
+        assertEquals("minecraft:iron_ore",n.text("iron_ore"));
     }
-    static String result(String s,double confidence) {
-        return "{\"text\":\""+s+"\",\"result\":[{\"conf\":"+confidence+"}]}";
+
+    @Test void keywordFamiliesAndLongerMentions() {
+        var n=dictionary();
+        var iron=n.voice(result(0.98,"여기","철이","있네"));
+        assertEquals(java.util.List.of(new Names.Match("철",java.util.List.of(
+            "minecraft:deepslate_iron_ore","minecraft:iron_bars","minecraft:iron_block","minecraft:iron_ore"))),iron);
+        assertEquals(4,n.voice(result(0.92,"광석","이","별로","없네")).getFirst().ids().size());
+        assertEquals(java.util.List.of("철 광석","석탄 광석"),
+            n.voice(result(0.99,"철","광석이랑","석탄","광석")).stream().map(Names.Match::label).toList());
+        assertEquals(java.util.List.of("minecraft:iron_ore"),
+            n.voice(result(0.98,"철광석이랑","철","광석")).getFirst().ids());
+        assertEquals(1,n.voice(result(0.98,"철광석이랑","철","광석")).size());
+        assertEquals(java.util.List.of("minecraft:oak_log","minecraft:oak_planks"),
+            n.voice(result(0.98,"참나무가","보여")).getFirst().ids());
+        assertEquals(3,n.voice(result(0.96,"돌이","너무","많아")).getFirst().ids().size());
+        assertEquals(java.util.List.of("minecraft:cobblestone"),
+            n.voice(result(0.97,"조약","돌이","많네")).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:stone"),n.voice(result(0.97,"돌","블록")).getFirst().ids());
+    }
+
+    @Test void noPartialLowConfidenceOrEmbeddedSyllables() {
+        var n=dictionary();
+        assertTrue(n.voice(result(0.55,"철이","있네")).isEmpty());
+        assertTrue(n.voice(result(0.99,"철수가","돌아가자")).isEmpty());
+        assertTrue(n.voice(result(0.99,"철수","가","돌아","가","자")).isEmpty());
+        assertTrue(n.voice(result(0.99,"자갈돌무리","돌고래")).isEmpty());
+        assertTrue(n.voice("{\"partial\":\"돌\"}").isEmpty());
+        assertTrue(n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.7}]}").isEmpty());
+        assertEquals(1,n.voice("{\"text\":\"철이 있네\",\"result\":[{\"word\":\"철이\",\"conf\":0.97},{\"word\":\"있네\",\"conf\":0.45}]}").size());
+    }
+
+    @Test void earlyEndpointNeedsSpeechAndConsecutiveQuiet() {
+        var endpoint=new SpeechEndpoint();
+        for (int i=0;i<10;i++) endpoint.update(0,40);
+        assertFalse(endpoint.ready(true));
+        for (int i=0;i<3;i++) endpoint.update(0.55f,40);
+        for (int i=0;i<8;i++) endpoint.update(0.01f,40);
+        assertFalse(endpoint.ready(true));
+        endpoint.update(0.4f,40);
+        assertFalse(endpoint.ready(true));
+        for (int i=0;i<9;i++) endpoint.update(0.01f,40);
+        assertFalse(endpoint.ready(false));
+        assertTrue(endpoint.ready(true));
+        endpoint.reset();
+        assertFalse(endpoint.ready(true));
+    }
+
+    static String result(double confidence,String... words) {
+        var obj=new com.google.gson.JsonObject();
+        obj.addProperty("text",String.join(" ",words));
+        var tokens=new com.google.gson.JsonArray();
+        for (String word:words) {
+            var token=new com.google.gson.JsonObject();
+            token.addProperty("word",word);
+            token.addProperty("conf",confidence);
+            tokens.add(token);
+        }
+        obj.add("result",tokens);
+        return obj.toString();
     }
 }

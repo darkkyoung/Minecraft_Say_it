@@ -10,7 +10,7 @@ import org.vosk.*;
 final class KoreanSpeech implements AutoCloseable {
     private final Model model;
     private final Pointer decoder;
-    private final Function result, partial;
+    private final Function result, partial, finish;
 
     KoreanSpeech(Path config,Set<String> names) throws Exception {
         Path file=ModelFiles.prepare(config.toAbsolutePath());
@@ -20,19 +20,38 @@ final class KoreanSpeech implements AutoCloseable {
         LibVosk.vosk_set_log_level(-1);
         model=new Model(file.toString());
         try {
-            var vocabulary=new ArrayList<String>();
+            var vocabulary=new TreeSet<String>();
             var library=NativeLibrary.getInstance(Platform.isWindows()?"libvosk":"vosk",
                     Collections.singletonMap(Library.OPTION_CLASSLOADER, LibVosk.class.getClassLoader()));
             var find=library.getFunction("vosk_model_find_word");
+            var known=new HashMap<String,Boolean>();
+            java.util.function.Predicate<String> inModel=word->known.computeIfAbsent(word,
+                w->find.invokeInt(new Object[]{model.getPointer(),utf8(w)})>=0);
             result=library.getFunction("vosk_recognizer_result");
             partial=library.getFunction("vosk_recognizer_partial_result");
-            for (String word:names) {
-                String phrase=segment(word,model,find);
-                if (phrase!=null) vocabulary.add(phrase);
-            }
+            finish=library.getFunction("vosk_recognizer_final_result");
+            for (String word:names) add(vocabulary,inModel,word);
             if (vocabulary.isEmpty()) throw new IOException("한국어 블록 사전이 비어 있습니다.");
-            // Also give common non-commands an acoustic alternative.
-            vocabulary.addAll(List.of("삭제","안녕하세요","여기","저기","좋아","뭐야","아니","맞아","그래","지금","네","어","음","블록"));
+            // Give normal conversation and confusable non-commands paths in the decoder grammar.
+            for (var word:List.of("삭제","안녕하세요","여기","저기","좋아","뭐야","아니","맞아","그래",
+                    "지금","네","어","음","블록","있다","있어","있네","없네","없다","없는데","찾았다","보여",
+                    "보이네","많네","많아","너무","별로","돌아","돌아서","가자","철수","철학","처리"))
+                add(vocabulary,inModel,word);
+            for (String particle:Names.ENDINGS) if (inModel.test(particle)) vocabulary.add(particle);
+            for (String word:names) if (Names.category(word) || word.equals("조약돌") || word.equals("철광석")) {
+                for (String particle:Names.ENDINGS) {
+                    if (inModel.test(word+particle)) vocabulary.add(word+particle);
+                    if (List.of("이","가","은","는","이랑","과","랑","도","만").contains(particle))
+                        add(vocabulary,inModel,word+" "+particle);
+                }
+            }
+            for (var phrase:List.of("돌아 가 자","돌아 가자","철수 가","돌 블록","철이 있네","조약돌 이 많네",
+                    "돌이 너무 많아","참나무 가 보여","광석 이 별로 없네","철 광석 이랑 석탄 광석"))
+                add(vocabulary,inModel,phrase);
+            for (var metal:List.of("철","석탄","구리","금","다이아몬드","에메랄드","청금석","레드스톤")) {
+                add(vocabulary,inModel,metal+" 광석");
+                add(vocabulary,inModel,"심층암 "+metal+" 광석");
+            }
             decoder=library.getFunction("vosk_recognizer_new_grm").invokePointer(
                 new Object[]{model.getPointer(),16000f,utf8(new Gson().toJson(vocabulary))});
             if (decoder==null) throw new IOException("인식기 초기화 실패");
@@ -50,14 +69,24 @@ final class KoreanSpeech implements AutoCloseable {
     }
 
     // Korean compounds often span multiple tokens in Vosk. Prefer longer known tokens.
-    private static String segment(String word,Model model,Function find) {
+    private static void add(Set<String> vocabulary,java.util.function.Predicate<String> inModel,String phrase) {
+        var parts=new StringJoiner(" ");
+        for (String word:phrase.split(" ")) {
+            String segment=segment(word,inModel);
+            if (segment==null) return;
+            parts.add(segment);
+        }
+        vocabulary.add(parts.toString());
+    }
+
+    private static String segment(String word,java.util.function.Predicate<String> inModel) {
         String[] parts=new String[word.length()+1];
         parts[word.length()]="";
         for (int i=word.length()-1;i>=0;i--) {
             for (int j=word.length();j>i;j--) {
                 if (parts[j]==null) continue;
                 String token=word.substring(i,j);
-                if (find.invokeInt(new Object[]{model.getPointer(),utf8(token)})>=0) {
+                if (inModel.test(token)) {
                     parts[i]=token+(parts[j].isEmpty()?"":" "+parts[j]);
                     break;
                 }
@@ -69,6 +98,7 @@ final class KoreanSpeech implements AutoCloseable {
         if (!LibVosk.vosk_recognizer_accept_waveform(decoder,pcm,size)) return null;
         return result.invokePointer(new Object[]{decoder}).getString(0,"UTF-8");
     }
+    String finish() { return finish.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     String partial() { return partial.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     void reset() { LibVosk.vosk_recognizer_reset(decoder); }
     @Override public void close() { LibVosk.vosk_recognizer_free(decoder); model.close(); }
