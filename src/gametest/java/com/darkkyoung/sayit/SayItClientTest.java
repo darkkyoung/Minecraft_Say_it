@@ -20,6 +20,15 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).getBlock()==Blocks.IRON_ORE);
             context.runOnClient(mc->mc.player.connection.sendCommand("sayit delete 철 광석"));
+            context.runOnClient(mc->mc.player.connection.sendCommand("sayit session setup"));
+            context.runOnClient(mc->mc.player.connection.sendCommand("sayit session 32"));
+            context.runOnClient(mc->mc.player.connection.sendCommand("sayit session confirm"));
+            context.waitTicks(70);
+            context.runOnClient(mc->{
+                if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
+                    throw new AssertionError("deleted before explicit start");
+                mc.player.connection.sendCommand("sayit delete 철 광석");
+            });
             context.waitFor(mc->mc.level.getBlockState(at.get()).isAir());
             context.runOnClient(mc->{
                 if (mc.level.getBlockState(at.get().above()).getBlock()!=Blocks.DEEPSLATE_IRON_ORE)

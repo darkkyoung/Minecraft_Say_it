@@ -1,0 +1,35 @@
+package com.darkkyoung.sayit;
+
+/** Per-player, per-connection challenge state. No world or inventory reset. */
+final class Session {
+    enum Stage { WELCOME, SETUP, COUNTDOWN, RUNNING }
+    Stage stage=Stage.WELCOME;
+    int size=48, remaining;
+    boolean hold=false, drops=false, protect=true;
+    boolean running() { return stage==Stage.RUNNING; }
+    boolean setup() { return stage==Stage.SETUP; }
+    boolean change(String key) {
+        if (!setup()) return false;
+        switch(key) {
+            case "16","32","48","64" -> size=Integer.parseInt(key);
+            case "always" -> hold=false;
+            case "hold" -> hold=true;
+            case "drops-on" -> drops=true;
+            case "drops-off" -> drops=false;
+            case "protect-on" -> protect=true;
+            case "protect-off" -> protect=false;
+            default -> { return false; }
+        }
+        return true;
+    }
+    boolean confirm() {
+        if (!setup()) return false;
+        stage=Stage.COUNTDOWN; remaining=60; return true;
+    }
+    boolean tick() {
+        if (stage!=Stage.COUNTDOWN) return false;
+        if (--remaining>0) return false;
+        stage=Stage.RUNNING; return true;
+    }
+    void reset() { stage=Stage.WELCOME; remaining=0; }
+}
