@@ -2,7 +2,9 @@
 
 **마이크에 블록 이름을 말하면 플레이어 주변 48 × 48 × 48칸에서 해당 블록이 사라집니다.**
 
-[Windows 설치 런처와 모드 받기](https://github.com/darkkyoung/Minecraft_Say_it/releases) · [빌드 및 호환성 검사](https://github.com/darkkyoung/Minecraft_Say_it/actions/workflows/release.yml) · [개발 및 검증](DEVELOPMENT.md)
+[**SayIt-Setup.exe 다운로드**](https://github.com/darkkyoung/Minecraft_Say_it/releases/download/dev-mc26.4-2-9b97d9222feb/SayIt-Setup.exe) · [26.4 시험 결과](VALIDATION.md)
+
+[버전별 배포 목록](https://github.com/darkkyoung/Minecraft_Say_it/releases) · [빌드 및 호환성 검사](https://github.com/darkkyoung/Minecraft_Say_it/actions/workflows/release.yml) · [개발 및 검증](DEVELOPMENT.md)
 
 > [!WARNING]
 > 블록은 **영구 삭제**됩니다. 새 월드에서 먼저 시험하세요. 음성 인식 오류가 발생할 수 있습니다. 자동 복구나 실행 취소는 지원하지 않습니다.
