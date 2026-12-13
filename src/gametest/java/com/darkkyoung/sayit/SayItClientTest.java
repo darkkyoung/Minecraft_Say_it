@@ -11,11 +11,25 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.EquipmentSlot;
 
 public class SayItClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
+            context.runOnClient(mc->{
+                var names=new SayItClient().names();
+                if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
+                var torch=names.voice(RulesForClient.result("횃불"));
+                if(torch.isEmpty() || !torch.getFirst().ids().containsAll(List.of("minecraft:torch","minecraft:wall_torch")))
+                    throw new AssertionError("Official torch mapping failed: "+torch);
+                var grass=names.voice(RulesForClient.result("잔디"));
+                if(grass.isEmpty() || !grass.getFirst().ids().containsAll(List.of("minecraft:grass_block","minecraft:tall_grass")))
+                    throw new AssertionError("Official grass mapping failed: "+grass);
+                var chest=names.voice(RulesForClient.result("상자"));
+                if(chest.isEmpty() || !chest.getFirst().ids().contains("minecraft:chest"))
+                    throw new AssertionError("Official chest mapping failed: "+chest);
+            });
             var at=new AtomicReference<BlockPos>();
             var chat=new java.util.concurrent.CopyOnWriteArrayList<String>();
             ClientReceiveMessageEvents.GAME.register((message,overlay)->{
@@ -27,6 +41,8 @@ public class SayItClientTest implements FabricClientGameTest {
                 at.set(pos);
                 player.getInventory().setItem(0,new ItemStack(Items.DIAMOND,5));
                 player.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,9));
+                player.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+                player.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.SHIELD));
                 player.level().setBlock(pos,Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.above(),Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.east(),Blocks.IRON_BLOCK.defaultBlockState(),3);
@@ -50,7 +66,8 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitTicks(70);
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
-                if(player.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE || !player.getInventory().isEmpty())
+                if(player.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE || !player.getInventory().isEmpty()
+                    || !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty())
                     throw new AssertionError("challenge start must clear inventory and set adventure mode");
             });
             context.runOnClient(mc->{
@@ -86,5 +103,15 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             System.out.println("SayIt Korean client roundtrip passed");
         }
+    }
+}
+
+final class RulesForClient {
+    static String result(String word) {
+        var root=new com.google.gson.JsonObject();
+        root.addProperty("text",word);
+        var token=new com.google.gson.JsonObject(); token.addProperty("word",word);token.addProperty("conf",0.99);
+        var list=new com.google.gson.JsonArray();list.add(token);root.add("result",list);
+        return root.toString();
     }
 }

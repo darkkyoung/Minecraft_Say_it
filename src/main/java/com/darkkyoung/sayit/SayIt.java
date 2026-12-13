@@ -17,6 +17,7 @@ import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
@@ -126,7 +127,9 @@ public final class SayIt implements ModInitializer {
             if(s.tick()){
                 previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
                 p.setGameMode(GameType.ADVENTURE);
+                p.closeContainer();
                 p.getInventory().clearContent();
+                for(var slot:EquipmentSlot.values()) p.setItemSlot(slot,ItemStack.EMPTY);
                 p.containerMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();

@@ -78,7 +78,7 @@ public final class SayItClient implements ClientModInitializer {
         message("V를 누르면 음성 삭제가 켜지거나 꺼집니다. 설정된 범위의 블록을 영구 삭제합니다.");
         return 1;
     }
-    private Names names() {
+    Names names() {
         if (names!=null) return names;
         var result=new Names();
         var game=Minecraft.getInstance();
