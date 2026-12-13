@@ -33,6 +33,7 @@ final class Names {
         if (!obj.has("text") || !obj.has("result")) return "";
         String word=clean(obj.get("text").getAsString());
         if (word.endsWith("삭제")) word=word.substring(0,word.length()-2);
+        if (word.equals("돌블록") && !byName.containsKey(word)) word="돌";
         var tokens=obj.getAsJsonArray("result");
         if (word.isEmpty() || tokens.isEmpty()) return "";
         for (var token:tokens) {
