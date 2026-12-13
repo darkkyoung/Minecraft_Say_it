@@ -1,6 +1,7 @@
 package com.darkkyoung.sayit;
 
 import java.util.*;
+import net.minecraft.ChatFormatting;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.networking.v1.*;
@@ -129,7 +130,7 @@ public final class SayIt implements ModInitializer {
             if (sweep.step(end)) {
                 jobs.remove(entry.getKey());
                 if (sweep.removed>0) {
-                    var message=Component.literal("§bSay It! §f");
+                    var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
                     boolean first=true;
                     for (var group:job.groups) {
                         if (Collections.disjoint(group.blocks,sweep.removedKinds)) continue;
