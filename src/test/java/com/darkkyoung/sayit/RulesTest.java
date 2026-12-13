@@ -92,21 +92,21 @@ class RulesTest {
         assertEquals(java.util.List.of("minecraft:stone"),n.voice(result(0.97,"돌","블록")).getFirst().ids());
     }
 
-    @Test void noPartialLowConfidenceOrEmbeddedSyllables() {
+    @Test void finalTextIgnoresConfidenceButNotPartialOrEmbeddedSyllables() {
         var n=dictionary();
-        assertTrue(n.voice(result(0.55,"철이","있네")).isEmpty());
+        assertEquals(1,n.voice(result(0.55,"철이","있네")).size());
         assertTrue(n.voice(result(0.99,"철수가","돌아가자")).isEmpty());
         assertTrue(n.voice(result(0.99,"철수","가","돌아","가","자")).isEmpty());
         assertTrue(n.voice(result(0.99,"자갈돌무리","돌고래")).isEmpty());
         assertTrue(n.voice("{\"partial\":\"돌\"}").isEmpty());
-        assertTrue(n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.59}]}").isEmpty());
+        assertEquals(1,n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.59}]}").size());
         assertEquals(1,n.voice("{\"text\":\"철이 있네\",\"result\":[{\"word\":\"철이\",\"conf\":0.97},{\"word\":\"있네\",\"conf\":0.45}]}").size());
     }
 
     @Test void grassTorchesContainersAndShortWords() {
         var n=dictionary();
         assertEquals(java.util.List.of("minecraft:coarse_dirt","minecraft:dirt"),n.voice(result(0.82,"흙")).getFirst().ids());
-        assertTrue(n.voice(result(0.69,"흙")).isEmpty());
+        assertEquals(2,n.voice(result(0.69,"흙")).getFirst().ids().size());
         assertEquals(2,n.voice(result(0.72,"흙")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:grass_block","minecraft:tall_grass"),n.voice(result(0.95,"잔디")).getFirst().ids());
         assertEquals(java.util.List.of("minecraft:torch","minecraft:wall_torch"),n.voice(result(0.95,"횃불")).getFirst().ids());
@@ -154,9 +154,29 @@ class RulesTest {
         assertEquals(4,n.voice(result(0.95,"심층암")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:smooth_sandstone"),n.voice(result(0.95,"매끄러운","사암")).getFirst().ids());
         assertEquals(4,n.voice(result(0.65,"사암")).getFirst().ids().size());
-        assertTrue(n.voice(result(0.59,"사암")).isEmpty());
+        assertEquals(4,n.voice(result(0.59,"사암")).getFirst().ids().size());
         assertEquals(4,n.voice(result(0.99,"여기","사암이","있네")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:sandstone"),java.util.List.of(n.text("사암")));
+    }
+
+    @Test void noisyFinalTranscriptStillTriggersKnownKeywords() {
+        var n=dictionary();
+        n.add("minecraft:andesite","안산암");
+        n.add("minecraft:polished_andesite","윤나는 안산암");
+        n.add("minecraft:sandstone","사암");
+        var expected=java.util.List.of("minecraft:andesite","minecraft:polished_andesite");
+        for(String json:java.util.List.of(
+            result(0.15,"안산암","버시","뭐"),
+            result(0.10,"여기","안산암버시","뭐"),
+            result(0.20,"버시안산암","뭐"),
+            result(0.15,"안","산암","버시"),
+            "{\"text\":\"안산암 버시 뭐\"}",
+            "{\"text\":\"안산암 버시 뭐\",\"result\":[{\"word\":\"버시\",\"conf\":0.1}]}"))
+            assertEquals(expected,n.voice(json).getFirst().ids());
+        assertEquals(java.util.List.of("안산암","사암"),
+            n.voice(result(0.12,"안산암","버시","사암","뭐")).stream().map(Names.Match::label).toList());
+        assertTrue(n.voice("{\"partial\":\"안산암 버시 뭐\"}").isEmpty());
+        assertTrue(n.voice(result(0.99,"철수가","돌아가자")).isEmpty());
     }
 
     @Test void earlyEndpointNeedsSpeechAndConsecutiveQuiet() {

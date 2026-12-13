@@ -24,9 +24,8 @@ final class Names {
         Match { ids=List.copyOf(ids); }
         int packetBytes() { return 7+3*label.length()+ids.stream().mapToInt(id->2+id.length()).sum(); }
     }
-    private record Word(String term,double confidence) {}
     private record Keyword(String key,Match match) {}
-    private record Hit(Keyword keyword,int next,double confidence) {}
+    private record Hit(Keyword keyword,int next) {}
 
     private final Map<String,String> byName=new TreeMap<>();
     private final Map<String,String> namesById=new TreeMap<>();
@@ -124,54 +123,57 @@ final class Names {
 
     List<Match> voice(String json) {
         initializeVoice();
-        List<Word> words=new ArrayList<>();
-        String utterance;
+        var words=new ArrayList<String>();
         try {
+            // Trust finalized text, not the decoder's separate word segmentation or scores.
+            // A partial result has no text field and never causes permanent deletion.
             var obj=JsonParser.parseString(json).getAsJsonObject();
-            utterance=clean(obj.get("text").getAsString());
-            if (utterance.isBlank() || !obj.has("result")) return List.of();
-            for (var token:obj.getAsJsonArray("result")) {
-                var word=token.getAsJsonObject();
-                double conf=word.get("conf").getAsDouble();
-                String term=Normalizer.normalize(word.get("word").getAsString(),Normalizer.Form.NFC);
-                var matcher=TOKEN.matcher(term);
-                if (matcher.matches() && Double.isFinite(conf)) words.add(new Word(term,conf));
-                else words.add(new Word("?",0)); // Unknown words cannot bridge a compound keyword.
-            }
-        } catch (RuntimeException invalid) { return List.of(); }
+            if(!obj.has("text")) return List.of();
+            var matcher=TOKEN.matcher(Normalizer.normalize(obj.get("text").getAsString(),Normalizer.Form.NFC));
+            while(matcher.find()) words.add(matcher.group());
+        } catch(RuntimeException invalid) { return List.of(); }
 
         var matches=new LinkedHashSet<Match>();
-
-        for (int i=0;i<words.size() && matches.size()<MAX_GROUPS;) {
+        for(int i=0;i<words.size() && matches.size()<MAX_GROUPS;) {
             Hit hit=null;
-            for (var keyword:keywords.getOrDefault(words.get(i).term.charAt(0),List.of())) {
+            String word=words.get(i);
+            for(var keyword:keywords.getOrDefault(word.charAt(0),List.of())) {
                 hit=match(words,i,keyword);
-                if (hit!=null) break; // A longer name blocks its overlapping shorter names, even at low confidence.
+                if(hit!=null) break;
             }
-            if (hit==null) { i++; continue; }
-            i=hit.next;
-            var match=hit.keyword.match;
-            // An isolated, finalized block keyword is less ambiguous than a keyword in conversation.
-            boolean isolated=utterance.equals(hit.keyword.key);
-            double threshold=hit.keyword.key.length()==1 ? (isolated?0.70:0.80) : (isolated?0.60:0.76);
-            if (hit.confidence>=threshold) matches.add(match);
+            if(hit!=null){
+                matches.add(hit.keyword.match);
+                i=hit.next;
+                continue;
+            }
+            // Fused filler / imperfect spacing: accept known multi-syllable names inside a token.
+            // Do not trigger one-syllable words (철 in 철수, 돌 in 돌아가자) or arbitrary
+            // generated fragments inside unknown words. Longest match at each position wins.
+            for(int offset=0;offset<word.length() && matches.size()<MAX_GROUPS;){
+                Keyword found=null;
+                for(var candidate:keywords.getOrDefault(word.charAt(offset),List.of())){
+                    if(candidate.key.length()>=2 && grammar.contains(candidate.key)
+                        && word.startsWith(candidate.key,offset)){found=candidate;break;}
+                }
+                if(found==null) offset++;
+                else {matches.add(found.match);offset+=found.key.length();}
+            }
+            i++;
         }
         return List.copyOf(matches);
     }
 
-    private static Hit match(List<Word> words,int start,Keyword keyword) {
+    private static Hit match(List<String> words,int start,Keyword keyword) {
         int offset=0;
-        double confidence=1;
-        for (int i=start;i<words.size();i++) {
-            var word=words.get(i);
-            int length=Math.min(word.term.length(),keyword.key.length()-offset);
-            if (!keyword.key.regionMatches(offset,word.term,0,length)) return null;
+        for(int i=start;i<words.size();i++){
+            String word=words.get(i);
+            int length=Math.min(word.length(),keyword.key.length()-offset);
+            if(!keyword.key.regionMatches(offset,word,0,length)) return null;
             offset+=length;
-            confidence=Math.min(confidence,word.confidence);
-            if (offset==keyword.key.length()) {
-                String rest=word.term.substring(length);
-                if (!rest.isEmpty() && !ENDINGS.contains(rest)) return null;
-                return new Hit(keyword,i+1,confidence);
+            if(offset==keyword.key.length()){
+                String rest=word.substring(length);
+                if(!rest.isEmpty() && !ENDINGS.contains(rest)) return null;
+                return new Hit(keyword,i+1);
             }
         }
         return null;
