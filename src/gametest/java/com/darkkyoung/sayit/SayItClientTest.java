@@ -14,6 +14,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.EquipmentSlot;
 
 public class SayItClientTest implements FabricClientGameTest {
+    private static net.minecraft.world.level.block.Block materialVariant(String id) {
+        var block=SayIt.resolve("minecraft:"+id,false);
+        if(block==null) throw new AssertionError("Missing registry fixture: "+id);
+        return block;
+    }
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
@@ -193,7 +198,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var player=server.getPlayerList().getPlayers().getFirst();
                 var pos=player.blockPosition().offset(-7,6,4); materials.set(pos);
                 var blocks=List.of(Blocks.SANDSTONE,Blocks.SMOOTH_SANDSTONE,Blocks.RED_SANDSTONE,Blocks.SANDSTONE_STAIRS,
-                    Blocks.TERRACOTTA,Blocks.BLUE_TERRACOTTA,Blocks.BLUE_GLAZED_TERRACOTTA,
+                    Blocks.TERRACOTTA,materialVariant("blue_terracotta"),materialVariant("blue_glazed_terracotta"),
                     Blocks.DEEPSLATE,Blocks.POLISHED_DEEPSLATE,Blocks.DEEPSLATE_IRON_ORE,Blocks.STONE);
                 for(int i=0;i<blocks.size();i++) player.level().setBlock(pos.offset(i,0,0),blocks.get(i).defaultBlockState(),3);
                 // Same family far below/above player, verifies full vertical scan.
