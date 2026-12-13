@@ -19,11 +19,12 @@ final class Microphone {
     private Thread worker;
     private float level;
     private String transcript="", error="";
-    private boolean finalized;
+    private boolean finalized, rejected;
     private long transcriptAt, errorAt, frameAt;
 
     float level() { return mode==Mode.OFF || paused || !ready || System.nanoTime()-frameAt>350_000_000L ? 0 : level; }
     boolean finalized() { return finalized; }
+    boolean rejected() { return rejected; }
     String transcript() {
         if (mode==Mode.OFF || paused || !ready || System.nanoTime()-transcriptAt>2_500_000_000L) return "";
         return transcript;
@@ -31,11 +32,11 @@ final class Microphone {
     String error() { return System.nanoTime()-errorAt<5_000_000_000L?error:""; }
     boolean paused() { return paused; }
     boolean ready() { return ready; }
-    private void clearVisual() { level=0; transcript=""; finalized=false; frameAt=0; transcriptAt=0; }
+    private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
     private void showFrame(float input,String raw,boolean complete,boolean accepted) {
         level=input>=level?input:level*0.72f+input*0.28f;
         frameAt=System.nanoTime();
-        if (!raw.isBlank()) { transcript=raw; finalized=complete&&accepted; transcriptAt=frameAt; }
+        if (complete || !raw.isBlank()) { transcript=raw; finalized=complete&&accepted; rejected=complete&&!accepted&&!raw.isBlank(); transcriptAt=frameAt; }
     }
 
     Mode mode() { return mode; }
@@ -73,7 +74,7 @@ final class Microphone {
             try {
                 if (previous!=null) previous.join();
                 if (epoch.get()!=generation) return;
-                try (var speech=new KoreanSpeech(config,dict.words())) {
+                try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments())) {
                     if (epoch.get()!=generation) return;
                     var fmt=new AudioFormat(16000,16,1,true,false);
                     try (var line=AudioSystem.getTargetDataLine(fmt)) {

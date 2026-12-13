@@ -81,7 +81,7 @@ class RulesTest {
         assertEquals(4,n.voice(result(0.92,"광석","이","별로","없네")).getFirst().ids().size());
         assertEquals(java.util.List.of("철 광석","석탄 광석"),
             n.voice(result(0.99,"철","광석이랑","석탄","광석")).stream().map(Names.Match::label).toList());
-        assertEquals(java.util.List.of("minecraft:iron_ore"),
+        assertEquals(java.util.List.of("minecraft:deepslate_iron_ore","minecraft:iron_ore"),
             n.voice(result(0.98,"철광석이랑","철","광석")).getFirst().ids());
         assertEquals(1,n.voice(result(0.98,"철광석이랑","철","광석")).size());
         assertEquals(java.util.List.of("minecraft:oak_fence","minecraft:oak_log","minecraft:oak_planks"),
@@ -99,14 +99,15 @@ class RulesTest {
         assertTrue(n.voice(result(0.99,"철수","가","돌아","가","자")).isEmpty());
         assertTrue(n.voice(result(0.99,"자갈돌무리","돌고래")).isEmpty());
         assertTrue(n.voice("{\"partial\":\"돌\"}").isEmpty());
-        assertTrue(n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.7}]}").isEmpty());
+        assertTrue(n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.59}]}").isEmpty());
         assertEquals(1,n.voice("{\"text\":\"철이 있네\",\"result\":[{\"word\":\"철이\",\"conf\":0.97},{\"word\":\"있네\",\"conf\":0.45}]}").size());
     }
 
     @Test void grassTorchesContainersAndShortWords() {
         var n=dictionary();
         assertEquals(java.util.List.of("minecraft:coarse_dirt","minecraft:dirt"),n.voice(result(0.82,"흙")).getFirst().ids());
-        assertTrue(n.voice(result(0.79,"흙")).isEmpty());
+        assertTrue(n.voice(result(0.69,"흙")).isEmpty());
+        assertEquals(2,n.voice(result(0.72,"흙")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:grass_block","minecraft:tall_grass"),n.voice(result(0.95,"잔디")).getFirst().ids());
         assertEquals(java.util.List.of("minecraft:torch","minecraft:wall_torch"),n.voice(result(0.95,"횃불")).getFirst().ids());
         assertEquals(java.util.List.of("minecraft:chest","minecraft:trapped_chest"),n.voice(result(0.95,"상자")).getFirst().ids());
@@ -132,6 +133,30 @@ class RulesTest {
         assertEquals(java.util.List.of("minecraft:oak_leaves"),n.voice(result(0.98,"참나무","잎")).getFirst().ids());
         assertEquals(3,n.voice(result(0.98,"잔디")).getFirst().ids().size());
         assertEquals(2,n.voice(result(0.98,"횃불")).getFirst().ids().size());
+    }
+
+    @Test void allContainingNamesAndCompoundFragments() {
+        var n=dictionary();
+        n.add("minecraft:sandstone","사암");
+        n.add("minecraft:smooth_sandstone","매끄러운 사암");
+        n.add("minecraft:red_sandstone","붉은 사암");
+        n.add("minecraft:sandstone_stairs","사암 계단");
+        n.add("minecraft:terracotta","테라코타");
+        n.add("minecraft:blue_terracotta","파란색 테라코타");
+        n.add("minecraft:blue_glazed_terracotta","파란색 유광 테라코타");
+        n.add("minecraft:deepslate","심층암");
+        n.add("minecraft:polished_deepslate","윤나는 심층암");
+        n.add("minecraft:stage_fixture","3단계 시험 블록");
+        assertEquals(java.util.List.of("minecraft:stage_fixture"),n.voice(result(0.95,"단계")).getFirst().ids());
+        assertEquals(4,n.voice(result(0.95,"사암")).getFirst().ids().size());
+        assertEquals(3,n.voice(result(0.95,"테라코타")).getFirst().ids().size());
+        assertEquals(4,n.voice(result(0.95,"심층")).getFirst().ids().size());
+        assertEquals(4,n.voice(result(0.95,"심층암")).getFirst().ids().size());
+        assertEquals(java.util.List.of("minecraft:smooth_sandstone"),n.voice(result(0.95,"매끄러운","사암")).getFirst().ids());
+        assertEquals(4,n.voice(result(0.65,"사암")).getFirst().ids().size());
+        assertTrue(n.voice(result(0.59,"사암")).isEmpty());
+        assertEquals(4,n.voice(result(0.99,"여기","사암이","있네")).getFirst().ids().size());
+        assertEquals(java.util.List.of("minecraft:sandstone"),java.util.List.of(n.text("사암")));
     }
 
     @Test void earlyEndpointNeedsSpeechAndConsecutiveQuiet() {

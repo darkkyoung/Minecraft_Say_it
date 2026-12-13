@@ -115,7 +115,7 @@ public final class SayItClient implements ClientModInitializer {
         mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,
                 Minecraft.getInstance()::execute,matches->{
                     if (running && ClientPlayNetworking.canSend(VoiceRequest.TYPE))
-                        ClientPlayNetworking.send(new VoiceRequest(matches));
+                        for(var request:VoiceRequest.batches(matches)) ClientPlayNetworking.send(request);
                 });
         return 1;
     }
