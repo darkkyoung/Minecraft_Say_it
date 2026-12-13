@@ -106,7 +106,10 @@ public final class SayIt implements ModInitializer {
             }
             if (!blocks.isEmpty()) groups.add(new Group(Component.literal(match.label()),blocks));
         }
-        if (!groups.isEmpty()) start(p,s,groups);
+        if (!groups.isEmpty()) {
+            LOG.debug("Accepted voice erase groups={}, eligible IDs={}",groups.size(),groups.stream().mapToInt(g->g.blocks.size()).sum());
+            start(p,s,groups);
+        }
         else LOG.debug("No eligible block IDs (protection or invalid ID)");
     }
 
@@ -151,6 +154,7 @@ public final class SayIt implements ModInitializer {
             }
             if (sweep.step(end)) {
                 jobs.remove(entry.getKey());
+                LOG.debug("Erase finished: removed={}, skipped={}, kinds={}",sweep.removed,sweep.skipped,sweep.removedKinds.size());
                 if (sweep.removed>0) {
                     var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
                     boolean first=true;

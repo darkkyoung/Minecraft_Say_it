@@ -32,7 +32,26 @@ public class SayItClientTest implements FabricClientGameTest {
                         throw new AssertionError("Missing substring target: "+keyword+" -> "+entry.getKey());
                     checked++;
                 }
-                System.out.println("SayIt official substring full names checked="+checked);
+                var fragments=names.fragments();
+                for(String keyword:fragments){
+                    var actual=new java.util.HashSet<String>();
+                    names.voice(RulesForClient.result(keyword)).forEach(m->actual.addAll(m.ids()));
+                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && !actual.contains(entry.getKey()))
+                        throw new AssertionError("Missing fragment target: "+keyword+" -> "+entry.getKey());
+                }
+                System.out.println("SayIt official substring full names checked="+checked+" fragments="+fragments.size());
+                // Ensure a large multi-family selection is never silently discarded at packet boundary.
+                var many=new java.util.ArrayList<String>();
+                for(int i=0;i<700;i++) many.add("minecraft:fixture_"+i+"_"+"x".repeat(80));
+                var packets=VoiceRequest.batches(List.of(new Names.Match("시험",many)));
+                var reconstructed=new java.util.ArrayList<String>();
+                for(var packet:packets){
+                    int bytes=1, ids=0;
+                    for(var match:packet.matches()){bytes+=match.packetBytes();ids+=match.ids().size();reconstructed.addAll(match.ids());}
+                    if(bytes>Names.MAX_PAYLOAD_BYTES||ids>Names.MAX_IDS||packet.matches().size()>Names.MAX_GROUPS)
+                        throw new AssertionError("Oversized batch");
+                }
+                if(!reconstructed.equals(many)) throw new AssertionError("Large selection lost IDs");
                 for(String key:List.of("사암","테라코타","심층","심층암")){
                     var matches=names.voice(RulesForClient.result(key));
                     var actual=new java.util.HashSet<String>(); matches.forEach(m->actual.addAll(m.ids()));

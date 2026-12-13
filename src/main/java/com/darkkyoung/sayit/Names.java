@@ -66,8 +66,8 @@ final class Names {
         var spoken=new TreeSet<String>();
         for(var entry:namesById.entrySet()) {
             String id=entry.getKey(), key=entry.getValue();
-            if(!KOREAN.matcher(key).matches()) continue;
-            spoken.add(key);
+            if(key.isEmpty()) continue;
+            if(KOREAN.matcher(key).matches()) spoken.add(key);
             for(String token:labels.get(key).split(" ")) {
                 if(KOREAN.matcher(token).matches() && !NON_KEYWORDS.contains(token) && !ENDINGS.contains(token)
                     && (token.length()>=2 || token.equals(key) || FAMILIES.contains(token))) spoken.add(token);
@@ -76,7 +76,7 @@ final class Names {
             // Single syllables are limited to real standalone names or explicit families.
             for(int i=0;i<key.length();i++) for(int j=i+2;j<=key.length();j++){
                 String fragment=key.substring(i,j);
-                if(NON_KEYWORDS.contains(fragment) || ENDINGS.contains(fragment)) continue;
+                if(!KOREAN.matcher(fragment).matches() || NON_KEYWORDS.contains(fragment) || ENDINGS.contains(fragment)) continue;
                 targets.computeIfAbsent(fragment,k->new TreeSet<>()).add(id);
             }
         }

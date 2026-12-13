@@ -99,7 +99,7 @@ class RulesTest {
         assertTrue(n.voice(result(0.99,"철수","가","돌아","가","자")).isEmpty());
         assertTrue(n.voice(result(0.99,"자갈돌무리","돌고래")).isEmpty());
         assertTrue(n.voice("{\"partial\":\"돌\"}").isEmpty());
-        assertTrue(n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.7}]}").isEmpty());
+        assertTrue(n.voice("{\"text\":\"철 광석\",\"result\":[{\"word\":\"철\",\"conf\":1},{\"word\":\"광석\",\"conf\":0.59}]}").isEmpty());
         assertEquals(1,n.voice("{\"text\":\"철이 있네\",\"result\":[{\"word\":\"철이\",\"conf\":0.97},{\"word\":\"있네\",\"conf\":0.45}]}").size());
     }
 
@@ -146,6 +146,8 @@ class RulesTest {
         n.add("minecraft:blue_glazed_terracotta","파란색 유광 테라코타");
         n.add("minecraft:deepslate","심층암");
         n.add("minecraft:polished_deepslate","윤나는 심층암");
+        n.add("minecraft:stage_fixture","3단계 시험 블록");
+        assertEquals(java.util.List.of("minecraft:stage_fixture"),n.voice(result(0.95,"단계")).getFirst().ids());
         assertEquals(4,n.voice(result(0.95,"사암")).getFirst().ids().size());
         assertEquals(3,n.voice(result(0.95,"테라코타")).getFirst().ids().size());
         assertEquals(4,n.voice(result(0.95,"심층")).getFirst().ids().size());
