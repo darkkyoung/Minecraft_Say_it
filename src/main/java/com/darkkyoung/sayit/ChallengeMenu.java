@@ -16,9 +16,9 @@ final class ChallengeMenu {
         line(p,"§8━━━━━━━━━━━━━━━━━━━━━━━━━━");
         if(s.setup()){
             line(p,"§6§l[ Say It! · 게임 설정 ]");
-            line(p,"§f삭제 범위: §e"+s.size+" × "+s.size+" × "+s.size);
-            p.sendSystemMessage(button("16³","16",s.size==16).append(button("32³","32",s.size==32))
-                .append(button("48³","48",s.size==48)).append(button("64³","64",s.size==64)));
+            line(p,"§f삭제 범위: §e"+s.size+" × "+s.size+" · 세로 전체");
+            p.sendSystemMessage(button("16×16","16",s.size==16).append(button("32×32","32",s.size==32))
+                .append(button("48×48","48",s.size==48)).append(button("64×64","64",s.size==64)));
             line(p,"§f마이크 인식 방식");
             p.sendSystemMessage(button("상시 인식","always",!s.hold).append(button("B 누르는 동안","hold",s.hold)));
             line(p,"§f삭제 블록 아이템 드롭");
@@ -29,7 +29,7 @@ final class ChallengeMenu {
             p.sendSystemMessage(button("설정 완료 · 시작","confirm",true).append(button("취소","cancel",false)));
         }else if(s.running()){
             line(p,"§a§l[ Say It! · 진행 중 ]");
-            line(p,"§f범위 "+s.size+"³ · "+(s.hold?"B 누르는 동안":"상시 인식")+" · 드롭 "+(s.drops?"ON":"OFF")+" · 보호 "+(s.protect?"ON":"OFF"));
+            line(p,"§f범위 "+s.size+"×"+s.size+" · 세로 전체 · "+(s.hold?"B 누르는 동안":"상시 인식")+" · 드롭 "+(s.drops?"ON":"OFF")+" · 보호 "+(s.protect?"ON":"OFF"));
             p.sendSystemMessage(button("게임 종료","stop",false));
         }else if(s.stage==Session.Stage.COUNTDOWN){
             line(p,"§e게임 시작 카운트다운 중");

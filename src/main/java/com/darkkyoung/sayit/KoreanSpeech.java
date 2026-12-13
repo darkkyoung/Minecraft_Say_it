@@ -10,7 +10,7 @@ import org.vosk.*;
 final class KoreanSpeech implements AutoCloseable {
     private final Model model;
     private final Pointer decoder;
-    private final Function result;
+    private final Function result, partial;
 
     KoreanSpeech(Path config,Set<String> names) throws Exception {
         Path file=ModelFiles.prepare(config.toAbsolutePath());
@@ -25,6 +25,7 @@ final class KoreanSpeech implements AutoCloseable {
                     Collections.singletonMap(Library.OPTION_CLASSLOADER, LibVosk.class.getClassLoader()));
             var find=library.getFunction("vosk_model_find_word");
             result=library.getFunction("vosk_recognizer_result");
+            partial=library.getFunction("vosk_recognizer_partial_result");
             for (String word:names) {
                 String phrase=segment(word,model,find);
                 if (phrase!=null) vocabulary.add(phrase);
@@ -68,6 +69,7 @@ final class KoreanSpeech implements AutoCloseable {
         if (!LibVosk.vosk_recognizer_accept_waveform(decoder,pcm,size)) return null;
         return result.invokePointer(new Object[]{decoder}).getString(0,"UTF-8");
     }
+    String partial() { return partial.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     void reset() { LibVosk.vosk_recognizer_reset(decoder); }
     @Override public void close() { LibVosk.vosk_recognizer_free(decoder); model.close(); }
 }

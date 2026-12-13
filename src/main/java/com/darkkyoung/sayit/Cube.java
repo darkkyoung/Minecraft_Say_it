@@ -2,7 +2,7 @@ package com.darkkyoung.sayit;
 
 import java.util.ArrayDeque;
 
-/** Half-open bounds. Split at section boundaries, including negative coordinates. */
+/** Horizontal footprint, full dimension build height; split at section boundaries. */
 final class Cube {
     record Part(int x0,int y0,int z0,int x1,int y1,int z1) {
         int volume() { return (x1-x0)*(y1-y0)*(z1-z0); }
@@ -19,8 +19,8 @@ final class Cube {
         if(size!=16 && size!=32 && size!=48 && size!=64) throw new IllegalArgumentException("size");
         int half=size/2;
         var result = new ArrayDeque<Part>();
-        int endY = Math.min(y+half,top+1);
-        for (int j=Math.max(y-half,bottom);j<endY;j=next(j))
+        int endY = top+1;
+        for (int j=bottom;j<endY;j=next(j))
             for (int k=z-half;k<z+half;k=next(k))
                 for (int i=x-half;i<x+half;i=next(i))
                     result.add(new Part(i,j,k, Math.min(next(i),x+half),Math.min(next(j),endY),Math.min(next(k),z+half)));

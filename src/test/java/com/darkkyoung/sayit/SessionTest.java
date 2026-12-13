@@ -13,6 +13,6 @@ class SessionTest {
  }
  @Test void sizes(){
    for(int size:new int[]{16,32,48,64})
-     assertEquals(size*size*size,Cube.split(-17,80,-9,-64,319,size).stream().mapToInt(Cube.Part::volume).sum());
+     assertEquals(size*size*384,Cube.split(-17,80,-9,-64,319,size).stream().mapToInt(Cube.Part::volume).sum());
  }
 }

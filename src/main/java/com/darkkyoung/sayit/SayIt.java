@@ -86,7 +86,7 @@ public final class SayIt implements ModInitializer {
             if(s.tick()){
                 state(p,s.hold?"running-hold":"running-always");
                 title(p,"§a§l시작!");
-                tell(p,"게임 시작! "+s.size+"³ · V로 마이크 켜기/끄기");
+
             }else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
         long end=System.nanoTime()+4_000_000L;
@@ -99,9 +99,8 @@ public final class SayIt implements ModInitializer {
             }
             if (job.step(end)) {
                 jobs.remove(entry.getKey());
-                p.connection.send(new ClientboundSetActionBarTextPacket(Component.literal("§b").append(job.target.getName()).append(" §f"+job.removed+"개 삭제")));
-                p.sendSystemMessage(Component.literal("§bSay It! §f").append(job.target.getName())
-                    .append("  ·  "+job.removed+"개 삭제"+(job.skipped>0?"  ·  제외 위치 "+job.skipped:"")));
+                if(job.removed>0)
+                    p.sendSystemMessage(Component.literal("§bSay It! §f").append(job.target.getName()).append(" 삭제됨"));
             } else {
                 // Rotate expensive work to avoid starving another player.
                 jobs.remove(entry.getKey());
@@ -131,6 +130,6 @@ public final class SayIt implements ModInitializer {
         }
     }
     private static void tell(ServerPlayer p,String message) {
-        p.sendSystemMessage(Component.literal("§bSay It! §f"+message));
+        p.connection.send(new ClientboundSetActionBarTextPacket(Component.literal(message)));
     }
 }

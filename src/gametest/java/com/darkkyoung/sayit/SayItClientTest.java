@@ -18,6 +18,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 at.set(pos);
                 player.level().setBlock(pos,Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.above(),Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(),3);
+                player.level().setBlock(new BlockPos(pos.getX(),player.level().getMaxY(),pos.getZ()),Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(player.blockPosition().offset(20,4,1),Blocks.IRON_ORE.defaultBlockState(),3);
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).getBlock()==Blocks.IRON_ORE);
@@ -36,6 +37,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 mc.player.connection.sendCommand("sayit delete 철 광석");
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).isAir());
+            context.waitFor(mc->mc.level.getBlockState(new BlockPos(at.get().getX(),mc.level.getMaxY(),at.get().getZ())).isAir());
             context.runOnClient(mc->{
                 if (mc.level.getBlockState(at.get().above()).getBlock()!=Blocks.DEEPSLATE_IRON_ORE)
                     throw new AssertionError("compound ore was deleted");

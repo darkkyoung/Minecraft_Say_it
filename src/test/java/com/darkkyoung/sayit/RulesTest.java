@@ -14,15 +14,15 @@ class RulesTest {
                 assertEquals(part.y0()>>4,(part.y1()-1)>>4);
                 assertEquals(part.z0()>>4,(part.z1()-1)>>4);
                 for (int i=0;i<part.volume();i++) {
-                    int a=part.x(i)-x+24,b=part.y(i)-y+24,c=part.z(i)-z+24;
-                    assertTrue(a>=0&&a<48&&b>=0&&b<48&&c>=0&&c<48);
-                    visited.set(a+48*b+2304*c);
+                    int a=part.x(i)-x+24,b=part.y(i)+64,c=part.z(i)-z+24;
+                    assertTrue(a>=0&&a<48&&b>=0&&b<384&&c>=0&&c<48);
+                    visited.set(a+48*c+2304*b);
                 }
             }
-            assertEquals(110592,visited.cardinality());
+            assertEquals(884736,visited.cardinality());
         }
-        assertEquals(24*2304,Cube.split(0,-64,0,-64,319).stream().mapToInt(Cube.Part::volume).sum());
-        assertEquals(25*2304,Cube.split(0,319,0,-64,319).stream().mapToInt(Cube.Part::volume).sum());
+        assertEquals(384*2304,Cube.split(0,-64,0,-64,319).stream().mapToInt(Cube.Part::volume).sum());
+        assertEquals(384*2304,Cube.split(0,319,0,-64,319).stream().mapToInt(Cube.Part::volume).sum());
     }
     @Test void onlyCompleteAndUnambiguousNames() {
         var n=new Names();
