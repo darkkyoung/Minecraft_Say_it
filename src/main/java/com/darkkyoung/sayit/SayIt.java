@@ -129,7 +129,8 @@ public final class SayIt implements ModInitializer {
                 p.setGameMode(GameType.ADVENTURE);
                 p.closeContainer();
                 p.getInventory().clearContent();
-                for(var slot:EquipmentSlot.values()) p.setItemSlot(slot,ItemStack.EMPTY);
+                for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND))
+                    p.setItemSlot(slot,ItemStack.EMPTY);
                 p.containerMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
