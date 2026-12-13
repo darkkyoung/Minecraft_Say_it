@@ -6,6 +6,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
+import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,7 +31,7 @@ public final class SayIt implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->server.execute(()->{
             if(!handler.player.isRemoved()) {
                 var s=new Session(); sessions.put(handler.player.getUUID(),s);
-                if(ServerPlayNetworking.canSend(handler.player,SessionState.TYPE)) {
+                if(allowed(handler.player) && ServerPlayNetworking.canSend(handler.player,SessionState.TYPE)) {
                     state(handler.player,"welcome"); ChallengeMenu.show(handler.player,s);
                 }
             }
@@ -82,9 +85,9 @@ public final class SayIt implements ModInitializer {
             if(!allowed(p)){s.reset();state(p,"welcome");continue;}
             if(s.tick()){
                 state(p,s.hold?"running-hold":"running-always");
-                p.sendOverlayMessage(Component.literal("§a§l시작!"));
+                title(p,"§a§l시작!");
                 tell(p,"게임 시작! "+s.size+"³ · V로 마이크 켜기/끄기");
-            }else if(s.remaining%20==0) p.sendOverlayMessage(Component.literal("§e§l"+(s.remaining/20)));
+            }else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
         long end=System.nanoTime()+4_000_000L;
         for (var entry:List.copyOf(jobs.entrySet())) {
@@ -96,7 +99,7 @@ public final class SayIt implements ModInitializer {
             }
             if (job.step(end)) {
                 jobs.remove(entry.getKey());
-                p.sendOverlayMessage(Component.literal("§b").append(job.target.getName()).append(" §f"+job.removed+"개 삭제"));
+                p.connection.send(new ClientboundSetActionBarTextPacket(Component.literal("§b").append(job.target.getName()).append(" §f"+job.removed+"개 삭제")));
                 p.sendSystemMessage(Component.literal("§bSay It! §f").append(job.target.getName())
                     .append("  ·  "+job.removed+"개 삭제"+(job.skipped>0?"  ·  제외 위치 "+job.skipped:"")));
             } else {
@@ -107,17 +110,22 @@ public final class SayIt implements ModInitializer {
             if (System.nanoTime()-end>=0) break;
         }
     }
+    private static void title(ServerPlayer p,String text) {
+        p.connection.send(new ClientboundSetTitlesAnimationPacket(0,20,0));
+        p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(text)));
+    }
     private static void state(ServerPlayer p,String value) {
         if(ServerPlayNetworking.canSend(p,SessionState.TYPE)) ServerPlayNetworking.send(p,new SessionState(value));
     }
     private void action(ServerPlayer p,String key) {
         if(!allowed(p)) {tell(p,"월드 소유자 또는 게임 관리자만 사용할 수 있습니다.");return;}
+        if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         switch(key){
             case "menu" -> ChallengeMenu.show(p,s);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;ChallengeMenu.show(p,s);}}
             case "cancel" -> {if(!s.running()){s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
-            case "confirm" -> {if(s.confirm()){state(p,"countdown");p.sendOverlayMessage(Component.literal("§e§l3"));}}
+            case "confirm" -> {if(s.confirm()){state(p,"countdown");title(p,"§e§l3");}}
             case "stop" -> {if(s.running()){jobs.remove(p.getUUID());s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
             default -> {if(s.change(key)) ChallengeMenu.show(p,s);}
         }

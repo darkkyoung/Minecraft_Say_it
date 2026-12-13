@@ -24,7 +24,6 @@ public final class SayItClient implements ClientModInitializer {
     private Names names;
     private int ticks;
     private boolean running, hold;
-    private long lastOverlay;
 
     public void onInitializeClient() {
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
