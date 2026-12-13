@@ -16,12 +16,17 @@ final class Sweep {
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
     private int index;
     int removed, skipped;
+    private final boolean drops, protect;
 
     Sweep(ServerLevel level, BlockPos origin, Block target, ServerPlayer owner) {
+        this(level,origin,target,owner,48,false,true);
+    }
+    Sweep(ServerLevel level, BlockPos origin, Block target, ServerPlayer owner,int size,boolean drops,boolean protect) {
+        this.drops=drops; this.protect=protect;
         this.level=level;
         this.target=target;
         this.owner=owner;
-        parts=Cube.split(origin.getX(),origin.getY(),origin.getZ(),level.getMinY(),level.getMaxY());
+        parts=Cube.split(origin.getX(),origin.getY(),origin.getZ(),level.getMinY(),level.getMaxY(),size);
     }
 
     boolean step(long deadline) {
@@ -42,13 +47,14 @@ final class Sweep {
                         pos.set(p.x(i),p.y(i),p.z(i));
                         var state=section.getBlockState(pos.getX()&15,pos.getY()&15,pos.getZ()&15);
                         if (state.getBlock()!=target || state.isAir()) continue;
-                        if (state.hasBlockEntity() || !level.getWorldBorder().isWithinBounds(pos)
+                        if ((protect && state.hasBlockEntity()) || !level.getWorldBorder().isWithinBounds(pos)
                                 || (owner!=null && !level.mayInteract(owner,pos))) {
                             skipped++;
                             continue;
                         }
                         // Use vanilla updates for lighting, fluids, gravity and client synchronization.
-                        if (level.setBlock(pos.immutable(),Blocks.AIR.defaultBlockState(),
+                        if (drops ? level.destroyBlock(pos.immutable(),true) :
+                            level.setBlock(pos.immutable(),Blocks.AIR.defaultBlockState(),
                                 Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS)) {
                             removed++;
                             writes++;

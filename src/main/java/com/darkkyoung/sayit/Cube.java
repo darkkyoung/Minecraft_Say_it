@@ -13,12 +13,17 @@ final class Cube {
     private static int next(int i) { return (i & ~15) + 16; }
 
     static ArrayDeque<Part> split(int x,int y,int z,int bottom,int top) {
+        return split(x,y,z,bottom,top,48);
+    }
+    static ArrayDeque<Part> split(int x,int y,int z,int bottom,int top,int size) {
+        if(size!=16 && size!=32 && size!=48 && size!=64) throw new IllegalArgumentException("size");
+        int half=size/2;
         var result = new ArrayDeque<Part>();
-        int endY = Math.min(y+24,top+1);
-        for (int j=Math.max(y-24,bottom);j<endY;j=next(j))
-            for (int k=z-24;k<z+24;k=next(k))
-                for (int i=x-24;i<x+24;i=next(i))
-                    result.add(new Part(i,j,k, Math.min(next(i),x+24),Math.min(next(j),endY),Math.min(next(k),z+24)));
+        int endY = Math.min(y+half,top+1);
+        for (int j=Math.max(y-half,bottom);j<endY;j=next(j))
+            for (int k=z-half;k<z+half;k=next(k))
+                for (int i=x-half;i<x+half;i=next(i))
+                    result.add(new Part(i,j,k, Math.min(next(i),x+half),Math.min(next(j),endY),Math.min(next(k),z+half)));
         return result;
     }
 }

@@ -23,12 +23,24 @@ public final class SayItClient implements ClientModInitializer {
     private final Microphone mic=new Microphone();
     private Names names;
     private int ticks;
+    private boolean running, hold;
 
     public void onInitializeClient() {
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
+        var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
+        ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
+            String state=payload.state();
+            running=state.startsWith("running-");
+            hold=state.equals("running-hold");
+            if(!running) mic.stop();
+            if(state.equals("countdown") && ctx.client().gui.screen()!=null) ctx.client().gui.setScreen(null);
+            if(running) change(Microphone.Mode.LIVE);
+        });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->
             dispatcher.register(literal("sayit")
-                .executes(c->help())
+                .executes(c->session("menu"))
+                .then(literal("session").then(argument("action",StringArgument.word())
+                    .executes(c->session(StringArgument.getString(c,"action")))))
                 .then(literal("mic")
                     .executes(c->help())
                     .then(literal("test").executes(c->change(Microphone.Mode.TEST)))
@@ -36,25 +48,30 @@ public final class SayItClient implements ClientModInitializer {
                     .then(literal("off").executes(c->change(Microphone.Mode.OFF))))
                 .then(literal("delete").then(argument("block",StringArgument.greedyString())
                     .executes(c->erase(StringArgument.getString(c,"block")))))));
-        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null;});
+        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; running=false; hold=false;});
         ClientTickEvents.END_CLIENT_TICK.register(game->{
             if (game.player==null || game.level==null) {
                 if (mic.mode()!=Microphone.Mode.OFF) mic.stop();
                 return;
             }
             boolean pause=game.isPaused() || !game.isWindowActive() || game.gui.screen()!=null;
-            mic.pause(pause);
+            mic.pause(pause || (hold && mic.mode()==Microphone.Mode.LIVE && !push.isDown()));
             while (toggle.consumeClick()) {
                 if (!pause) change(mic.mode()==Microphone.Mode.OFF ? Microphone.Mode.LIVE : Microphone.Mode.OFF);
             }
             if (mic.mode()!=Microphone.Mode.OFF && ++ticks%30==0)
-                game.player.sendOverlayMessage(Component.literal("§bSay It! §f 마이크 "+mic.label()+"  §7[V] 끄기"));
+                game.player.sendOverlayMessage(Component.literal("§bSay It! §f 마이크 "+mic.label()+(hold?"  §7[B] 누르기":"")+"  §7[V] 끄기"));
         });
     }
 
+    private int session(String action) {
+        if(!supported()) return 0;
+        ClientPlayNetworking.send(new Request("!"+action));
+        return 1;
+    }
     private int help() {
         message("마이크 "+mic.label()+"  ·  /sayit mic test | on | off  ·  /sayit delete 철 광석");
-        message("V를 누르면 음성 삭제가 켜지거나 꺼집니다. 반경 약 24칸의 블록을 영구 삭제합니다.");
+        message("V를 누르면 음성 삭제가 켜지거나 꺼집니다. 설정된 범위의 블록을 영구 삭제합니다.");
         return 1;
     }
     private Names names() {
@@ -68,7 +85,7 @@ public final class SayItClient implements ClientModInitializer {
             var lang=JsonParser.parseReader(reader).getAsJsonObject();
             for (var block:BuiltInRegistries.BLOCK) {
                 var id=BuiltInRegistries.BLOCK.getKey(block);
-                if (id==null || SayIt.resolve(id.toString())==null) continue;
+                if (id==null || SayIt.resolve(id.toString(),false)==null) continue;
                 var label=lang.get(block.getDescriptionId());
                 if (label==null) label=lang.get("block.minecraft."+id.getPath());
                 result.add(id.toString(),label==null?"":label.getAsString());
@@ -79,7 +96,7 @@ public final class SayItClient implements ClientModInitializer {
     }
     private int change(Microphone.Mode mode) {
         if (mode==Microphone.Mode.OFF) { mic.stop(); message("마이크 꺼짐"); return 1; }
-        if (mode==Microphone.Mode.LIVE && !supported()) return 0;
+        if (mode==Microphone.Mode.LIVE && (!supported() || !running)) {message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
         Names dict=names();
         if (dict==null) return 0;
         mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,
@@ -93,6 +110,7 @@ public final class SayItClient implements ClientModInitializer {
         return false;
     }
     private int erase(String input) {
+        if(!running){message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
         Names dict=names();
         if (dict==null) return 0;
         String id=dict.text(input);
