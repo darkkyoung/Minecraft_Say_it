@@ -8,6 +8,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.core.BlockPos;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
 
 public class SayItClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
@@ -22,6 +25,8 @@ public class SayItClientTest implements FabricClientGameTest {
                 var player=server.getPlayerList().getPlayers().getFirst();
                 var pos=player.blockPosition().offset(3,4,1);
                 at.set(pos);
+                player.getInventory().setItem(0,new ItemStack(Items.DIAMOND,5));
+                player.getInventory().setItem(1,new ItemStack(Items.IRON_INGOT,9));
                 player.level().setBlock(pos,Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.above(),Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.east(),Blocks.IRON_BLOCK.defaultBlockState(),3);
@@ -38,7 +43,16 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->ClientPlayNetworking.send(new Request("minecraft:iron_ore")));
             context.waitTicks(10);
             context.runOnClient(mc->{if(mc.level.getBlockState(at.get()).isAir()) throw new AssertionError("deleted during countdown");});
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                if(player.getInventory().isEmpty()) throw new AssertionError("inventory cleared before countdown completed");
+            });
             context.waitTicks(70);
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                if(player.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE || !player.getInventory().isEmpty())
+                    throw new AssertionError("challenge start must clear inventory and set adventure mode");
+            });
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
                     throw new AssertionError("deleted before explicit start");

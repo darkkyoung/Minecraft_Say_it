@@ -10,7 +10,8 @@ final class Names {
     private static final Set<String> FAMILIES=Set.of(
         "철","금","구리","석탄","레드스톤","청금석","에메랄드","다이아몬드","광석",
         "돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
-        "짙은참나무","맹그로브나무","벚나무","창백한참나무","모래","유리","양털","콘크리트");
+        "짙은참나무","맹그로브나무","벚나무","창백한참나무","모래","유리","양털","콘크리트","잔디","횃불","상자","계단","울타리","문","판자","원목","화로","버튼","압력판","벽돌","슬래브");
+    private static final Set<String> NON_KEYWORDS=Set.of("키","큰","작은","있는","없는","깎은","가공된","왼쪽","오른쪽","위","아래","블록");
     static final Set<String> ENDINGS=Set.of("이","가","은","는","을","를","이랑","랑","하고","과","와",
         "도","만","에","에서","에도","으로","로","부터","까지","보다","이나","나","이든","든",
         "인데","이다","이야","입니다","이네","이구나","이었어","이었다","야","네","뿐");
@@ -58,12 +59,25 @@ final class Names {
     private void initializeVoice() {
         if (keywords!=null) return;
         var entries=new TreeMap<String,Match>();
-        byName.forEach((word,id)->{
-            String label=labels.get(word);
-            if (!id.isEmpty() && KOREAN.matcher(word).matches() && validLabel(label))
-                entries.put(word,new Match(label,List.of(id)));
+        // Identical Korean names can legitimately describe multiple registry IDs (wall/floor variants).
+        var exact=new TreeMap<String,List<String>>();
+        namesById.forEach((id,key)->{
+            if (KOREAN.matcher(key).matches() && validLabel(labels.get(key)))
+                exact.computeIfAbsent(key,k->new ArrayList<>()).add(id);
         });
-        for (String key:FAMILIES) {
+        exact.forEach((key,ids)->entries.put(key,new Match(labels.get(key),ids)));
+        // Generate reusable whole-word keywords from official names, not arbitrary syllable substrings.
+        var families=new TreeSet<>(FAMILIES);
+        for (String label:labels.values()) {
+            String[] tokens=label.split(" ");
+            for (int i=0;i<tokens.length;i++) {
+                String token=tokens[i];
+                if(token.length()>=2 && KOREAN.matcher(token).matches() && !NON_KEYWORDS.contains(token))
+                    families.add(token);
+            }
+        }
+        for (String key:families) {
+            if (entries.containsKey(key) && !FAMILIES.contains(key)) continue;
             var ids=namesById.entrySet().stream().filter(e->e.getValue().contains(key)).map(Map.Entry::getKey).toList();
             if (!ids.isEmpty()) entries.put(key,new Match(labels.getOrDefault(key,key),ids));
         }
@@ -105,7 +119,7 @@ final class Names {
             if (hit==null) { i++; continue; }
             i=hit.next;
             var match=hit.keyword.match;
-            double threshold=hit.keyword.key.length()==1 ? 0.90 : 0.76;
+            double threshold=hit.keyword.key.length()==1 ? 0.80 : 0.76;
             if (hit.confidence>=threshold && total+match.ids.size()<=MAX_IDS
                     && packetBytes+match.packetBytes()<=MAX_PAYLOAD_BYTES && matches.add(match)) {
                 total+=match.ids.size();

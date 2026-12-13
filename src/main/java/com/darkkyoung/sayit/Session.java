@@ -1,11 +1,11 @@
 package com.darkkyoung.sayit;
 
-/** Per-player, per-connection challenge state. No world or inventory reset. */
+/** Per-player, per-connection challenge state. No world reset; player inventory is cleared at confirmed start. */
 final class Session {
     enum Stage { WELCOME, SETUP, COUNTDOWN, RUNNING }
     Stage stage=Stage.WELCOME;
     int size=48, remaining;
-    boolean hold=false, drops=false, protect=true;
+    boolean hold=false, drops=false, protect=false;
     boolean running() { return stage==Stage.RUNNING; }
     boolean setup() { return stage==Stage.SETUP; }
     boolean change(String key) {

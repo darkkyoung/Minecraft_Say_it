@@ -15,6 +15,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
@@ -22,7 +24,10 @@ public final class SayIt implements ModInitializer {
     private record Group(Component name,Set<Block> blocks) {}
     private record Job(Sweep sweep,List<Group> groups) {}
     private final Map<UUID,Job> jobs = new LinkedHashMap<>();
-    private final Map<UUID,Integer> last = new HashMap<>();
+    private final Map<UUID,ArrayDeque<Job>> pending=new HashMap<>();
+    private final Map<UUID,GameType> previousMode=new HashMap<>();
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("SayIt");
+    private static final int MAX_PENDING=8;
 
     public void onInitialize() {
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
@@ -45,9 +50,10 @@ public final class SayIt implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{
             sessions.remove(handler.player.getUUID());
             jobs.remove(handler.player.getUUID());
-            last.remove(handler.player.getUUID());
+            pending.remove(handler.player.getUUID());
+            previousMode.remove(handler.player.getUUID());
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); last.clear(); sessions.clear(); });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); });
     }
 
     static boolean allowed(ServerPlayer p) {
@@ -70,13 +76,14 @@ public final class SayIt implements ModInitializer {
     }
 
     private Session permit(ServerPlayer p) {
-        int tick=p.level().getServer().getTickCount();
         UUID user=p.getUUID();
-        if (last.containsKey(user) && tick-last.get(user)<5) return null;
-        last.put(user,tick);
         Session session=sessions.get(user);
-        return allowed(p) && session!=null && session.running() && !jobs.containsKey(user) && jobs.size()<8
-            ? session : null;
+        if (!allowed(p) || session==null || !session.running()) return null;
+        if (jobs.containsKey(user)) {
+            var queue=pending.get(user);
+            if(queue!=null && queue.size()>=MAX_PENDING) { LOG.debug("Voice queue full"); return null; }
+        } else if(jobs.size()>=8) { LOG.debug("Server erase capacity reached"); return null; }
+        return session;
     }
 
     private void submit(ServerPlayer p,String key) {
@@ -99,12 +106,16 @@ public final class SayIt implements ModInitializer {
             if (!blocks.isEmpty()) groups.add(new Group(Component.literal(match.label()),blocks));
         }
         if (!groups.isEmpty()) start(p,s,groups);
+        else LOG.debug("No eligible block IDs (protection or invalid ID)");
     }
 
     private void start(ServerPlayer p,Session s,List<Group> groups) {
         var blocks=new HashSet<Block>();
         for (var group:groups) blocks.addAll(group.blocks);
-        jobs.put(p.getUUID(),new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect),groups));
+        UUID user=p.getUUID();
+        var job=new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect),groups);
+        if(jobs.containsKey(user)) pending.computeIfAbsent(user,k->new ArrayDeque<>()).addLast(job);
+        else jobs.put(user,job);
     }
 
     private void tick(MinecraftServer server) {
@@ -113,6 +124,12 @@ public final class SayIt implements ModInitializer {
             if(s==null || s.stage!=Session.Stage.COUNTDOWN) continue;
             if(!allowed(p)){s.reset();state(p,"welcome");continue;}
             if(s.tick()){
+                previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
+                p.setGameMode(GameType.ADVENTURE);
+                p.getInventory().clearContent();
+                p.containerMenu.setCarried(ItemStack.EMPTY);
+                p.inventoryMenu.setCarried(ItemStack.EMPTY);
+                p.inventoryMenu.broadcastChanges();
                 state(p,s.hold?"running-hold":"running-always");
                 title(p,"§a§l시작!");
 
@@ -125,6 +142,7 @@ public final class SayIt implements ModInitializer {
             var p=sweep.owner;
             if (p.level()!=sweep.level || server.getPlayerList().getPlayer(entry.getKey())!=p || !allowed(p)) {
                 jobs.remove(entry.getKey());
+                pending.remove(entry.getKey());
                 continue;
             }
             if (sweep.step(end)) {
@@ -139,6 +157,12 @@ public final class SayIt implements ModInitializer {
                         first=false;
                     }
                     p.sendSystemMessage(message.append(" 삭제됨"));
+                } else LOG.debug("Erase completed with no matching eligible positions; skipped={}",sweep.skipped);
+                var queue=pending.get(entry.getKey());
+                if(queue!=null){
+                    var next=queue.pollFirst();
+                    if(next!=null) jobs.put(entry.getKey(),next);
+                    if(queue.isEmpty()) pending.remove(entry.getKey());
                 }
             } else {
                 // Rotate expensive work to avoid starving another player.
@@ -164,7 +188,12 @@ public final class SayIt implements ModInitializer {
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;ChallengeMenu.show(p,s);}}
             case "cancel" -> {if(!s.running()){s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
             case "confirm" -> {if(s.confirm()){state(p,"countdown");title(p,"§e§l3");}}
-            case "stop" -> {if(s.running()){jobs.remove(p.getUUID());s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
+            case "stop" -> {if(s.running()){
+                jobs.remove(p.getUUID());pending.remove(p.getUUID());
+                var prior=previousMode.remove(p.getUUID());
+                if(prior!=null) p.setGameMode(prior);
+                s.reset();state(p,"welcome");ChallengeMenu.show(p,s);
+            }}
             default -> {if(s.change(key)) ChallengeMenu.show(p,s);}
         }
     }

@@ -46,7 +46,7 @@ final class KoreanSpeech implements AutoCloseable {
                 }
             }
             for (var phrase:List.of("돌아 가 자","돌아 가자","철수 가","돌 블록","철이 있네","조약돌 이 많네",
-                    "돌이 너무 많아","참나무 가 보여","광석 이 별로 없네","철 광석 이랑 석탄 광석"))
+                    "돌이 너무 많아","흙 뭐야","흙이 있네","흙 블록","잔디","잔디가 많네","횃불","횃불이 있네","상자","상자가 있네","참나무 가 보여","광석 이 별로 없네","철 광석 이랑 석탄 광석"))
                 add(vocabulary,inModel,phrase);
             for (var metal:List.of("철","석탄","구리","금","다이아몬드","에메랄드","청금석","레드스톤")) {
                 add(vocabulary,inModel,metal+" 광석");

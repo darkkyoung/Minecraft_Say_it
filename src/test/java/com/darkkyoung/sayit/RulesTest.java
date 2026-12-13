@@ -50,6 +50,16 @@ class RulesTest {
         n.add("minecraft:oak_log","참나무 원목");
         n.add("minecraft:oak_planks","참나무 판자");
         n.add("minecraft:birch_log","자작나무 원목");
+        n.add("minecraft:dirt","흙");
+        n.add("minecraft:coarse_dirt","거친 흙");
+        n.add("minecraft:grass_block","잔디 블록");
+        n.add("minecraft:tall_grass","키 큰 잔디");
+        n.add("minecraft:torch","횃불");
+        n.add("minecraft:wall_torch","횃불");
+        n.add("minecraft:chest","상자");
+        n.add("minecraft:trapped_chest","덫 상자");
+        n.add("minecraft:oak_fence","참나무 울타리");
+        n.add("minecraft:birch_fence","자작나무 울타리");
         return n;
     }
 
@@ -93,11 +103,23 @@ class RulesTest {
         assertEquals(1,n.voice("{\"text\":\"철이 있네\",\"result\":[{\"word\":\"철이\",\"conf\":0.97},{\"word\":\"있네\",\"conf\":0.45}]}").size());
     }
 
+    @Test void grassTorchesContainersAndShortWords() {
+        var n=dictionary();
+        assertEquals(java.util.List.of("minecraft:coarse_dirt","minecraft:dirt"),n.voice(result(0.82,"흙")).getFirst().ids());
+        assertTrue(n.voice(result(0.79,"흙")).isEmpty());
+        assertEquals(java.util.List.of("minecraft:grass_block","minecraft:tall_grass"),n.voice(result(0.95,"잔디")).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:torch","minecraft:wall_torch"),n.voice(result(0.95,"횃불")).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:chest","minecraft:trapped_chest"),n.voice(result(0.95,"상자")).getFirst().ids());
+        assertEquals(2,n.voice(result(0.95,"울타리")).getFirst().ids().size());
+        n.add("minecraft:test_pillar","보라색 기둥"); n.add("minecraft:test_pillar2","파란색 기둥");
+        assertEquals(2,n.voice(result(0.95,"기둥")).getFirst().ids().size());
+    }
+
     @Test void earlyEndpointNeedsSpeechAndConsecutiveQuiet() {
         var endpoint=new SpeechEndpoint();
         for (int i=0;i<10;i++) endpoint.update(0,40);
         assertFalse(endpoint.ready(true));
-        for (int i=0;i<3;i++) endpoint.update(0.55f,40);
+        for (int i=0;i<2;i++) endpoint.update(0.55f,40);
         for (int i=0;i<8;i++) endpoint.update(0.01f,40);
         assertFalse(endpoint.ready(true));
         endpoint.update(0.4f,40);

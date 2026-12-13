@@ -35,7 +35,10 @@ public final class SayItClient implements ClientModInitializer {
             running=state.startsWith("running-");
             hold=state.equals("running-hold");
             if(!running) mic.stop();
-            if(state.equals("countdown") && ctx.client().gui.screen()!=null) ctx.client().gui.setScreen(null);
+            if(state.equals("countdown") || running) {
+                if(ctx.client().gui.screen()!=null) ctx.client().gui.setScreen(null);
+                ctx.client().gui.hud.getChat().clearMessages(false);
+            }
             if(running) change(Microphone.Mode.LIVE);
         });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->
@@ -89,6 +92,12 @@ public final class SayItClient implements ClientModInitializer {
                 if (id==null || SayIt.resolve(id.toString(),false)==null) continue;
                 var label=lang.get(block.getDescriptionId());
                 if (label==null) label=lang.get("block.minecraft."+id.getPath());
+                // Wall-mounted blocks may share an item name or have no independent translation.
+                String path=id.getPath();
+                if (path.contains("wall_torch")) {
+                    var shared=lang.get("block.minecraft."+path.replace("wall_torch","torch"));
+                    if(shared!=null) label=shared;
+                }
                 result.add(id.toString(),label==null?"":label.getAsString());
             }
             names=result;
