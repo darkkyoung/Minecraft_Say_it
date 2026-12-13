@@ -1,6 +1,5 @@
 package com.darkkyoung.sayit;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -8,7 +7,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 final class VoiceHud {
     private final Microphone mic;
     VoiceHud(Microphone mic){this.mic=mic;}
-    void render(GuiGraphicsExtractor g,DeltaTracker delta) {
+    void render(GuiGraphicsExtractor g) {
         var mc=Minecraft.getInstance();
         if(mc.player==null||mc.level==null||mc.gui.hud.isHidden())return;
         if(mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())return;
