@@ -115,6 +115,25 @@ class RulesTest {
         assertEquals(2,n.voice(result(0.95,"기둥")).getFirst().ids().size());
     }
 
+    @Test void colloquialLeafAliasesAndRegistryFallbacks() {
+        var n=new Names();
+        n.add("minecraft:oak_leaves","참나무 잎");
+        n.add("minecraft:birch_leaves","자작나무 잎");
+        n.add("minecraft:leaf_litter","낙엽");
+        n.add("minecraft:oak_log","참나무 원목");
+        n.add("minecraft:short_grass","풀");
+        n.add("minecraft:grass_block","잔디 블록");
+        n.add("minecraft:tall_grass","키 큰 잔디");
+        n.add("minecraft:wall_torch","");
+        n.add("minecraft:torch","횃불");
+        for(String word:java.util.List.of("낙엽","나뭇잎","잎"))
+            assertEquals(java.util.List.of("minecraft:birch_leaves","minecraft:leaf_litter","minecraft:oak_leaves"),
+                n.voice(result(0.98,word)).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:oak_leaves"),n.voice(result(0.98,"참나무","잎")).getFirst().ids());
+        assertEquals(3,n.voice(result(0.98,"잔디")).getFirst().ids().size());
+        assertEquals(2,n.voice(result(0.98,"횃불")).getFirst().ids().size());
+    }
+
     @Test void earlyEndpointNeedsSpeechAndConsecutiveQuiet() {
         var endpoint=new SpeechEndpoint();
         for (int i=0;i<10;i++) endpoint.update(0,40);

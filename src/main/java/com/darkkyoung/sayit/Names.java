@@ -10,7 +10,7 @@ final class Names {
     private static final Set<String> FAMILIES=Set.of(
         "철","금","구리","석탄","레드스톤","청금석","에메랄드","다이아몬드","광석",
         "돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
-        "짙은참나무","맹그로브나무","벚나무","창백한참나무","모래","유리","양털","콘크리트","잔디","횃불","상자","계단","울타리","문","판자","원목","화로","버튼","압력판","벽돌","슬래브");
+        "짙은참나무","맹그로브나무","벚나무","창백한참나무","모래","유리","양털","콘크리트","잔디","횃불","상자","계단","울타리","문","판자","원목","화로","버튼","압력판","벽돌","슬래브","잎","나뭇잎","낙엽");
     private static final Set<String> NON_KEYWORDS=Set.of("키","큰","작은","있는","없는","깎은","가공된","왼쪽","오른쪽","위","아래","블록");
     static final Set<String> ENDINGS=Set.of("이","가","은","는","을","를","이랑","랑","하고","과","와",
         "도","만","에","에서","에도","으로","로","부터","까지","보다","이나","나","이든","든",
@@ -78,7 +78,7 @@ final class Names {
         }
         for (String key:families) {
             if (entries.containsKey(key) && !FAMILIES.contains(key)) continue;
-            var ids=namesById.entrySet().stream().filter(e->e.getValue().contains(key)).map(Map.Entry::getKey).toList();
+            var ids=namesById.entrySet().stream().filter(e->e.getValue().contains(key) || registryFamily(key,e.getKey())).map(Map.Entry::getKey).toList();
             if (!ids.isEmpty()) entries.put(key,new Match(labels.getOrDefault(key,key),ids));
         }
         // A familiar explicit command remains narrower than the generic keyword.
@@ -90,6 +90,19 @@ final class Names {
         index.values().forEach(list->list.sort(Comparator.comparingInt((Keyword k)->k.key.length()).reversed()));
         grammar=Collections.unmodifiableSet(entries.navigableKeySet());
         keywords=index;
+    }
+
+    // Common spoken names that need not occur verbatim in localized block names.
+    private static boolean registryFamily(String key,String id) {
+        if (!id.startsWith("minecraft:")) return false;
+        String path=id.substring("minecraft:".length());
+        return switch(key) {
+            case "잎","나뭇잎","낙엽" -> path.endsWith("_leaves") || path.equals("leaf_litter");
+            case "잔디" -> path.equals("grass_block") || path.equals("short_grass") || path.equals("tall_grass");
+            case "횃불" -> path.equals("torch") || path.endsWith("_torch");
+            case "상자" -> path.equals("chest") || path.endsWith("_chest") || path.endsWith("shulker_box");
+            default -> false;
+        };
     }
 
     List<Match> voice(String json) {

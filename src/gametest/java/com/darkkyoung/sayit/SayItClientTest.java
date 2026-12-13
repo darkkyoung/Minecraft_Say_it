@@ -26,6 +26,11 @@ public class SayItClientTest implements FabricClientGameTest {
                 var grass=names.voice(RulesForClient.result("잔디"));
                 if(grass.isEmpty() || !grass.getFirst().ids().containsAll(List.of("minecraft:grass_block","minecraft:tall_grass")))
                     throw new AssertionError("Official grass mapping failed: "+grass);
+                for(String alias:List.of("낙엽","나뭇잎","잎")){
+                    var leaves=names.voice(RulesForClient.result(alias));
+                    if(leaves.isEmpty() || !leaves.getFirst().ids().containsAll(List.of("minecraft:oak_leaves","minecraft:birch_leaves","minecraft:leaf_litter")))
+                        throw new AssertionError("Official leaf alias failed: "+alias+" "+leaves);
+                }
                 var chest=names.voice(RulesForClient.result("상자"));
                 if(chest.isEmpty() || !chest.getFirst().ids().contains("minecraft:chest"))
                     throw new AssertionError("Official chest mapping failed: "+chest);
@@ -100,6 +105,49 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("non-target coal was erased");
                 if (!chat.equals(List.of("Say It! 철 삭제됨")))
                     throw new AssertionError("Unexpected chat: "+chat);
+            });
+            // Actual placement, dictionary, request, queue, server deletion and client sync.
+            var fixture=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                var pos=player.blockPosition().offset(-5,4,-5);
+                fixture.set(pos);
+                var level=player.level();
+                level.setBlock(pos,Blocks.GRASS_BLOCK.defaultBlockState(),3);
+                level.setBlock(pos.east().below(),Blocks.DIRT.defaultBlockState(),3);
+                level.setBlock(pos.east(),Blocks.SHORT_GRASS.defaultBlockState(),3);
+                level.setBlock(pos.offset(2,-1,0),Blocks.STONE.defaultBlockState(),3);
+                level.setBlock(pos.offset(2,0,0),Blocks.TORCH.defaultBlockState(),3);
+                var wall=Blocks.WALL_TORCH.defaultBlockState();
+                level.setBlock(pos.offset(3,0,1),Blocks.STONE.defaultBlockState(),3);
+                level.setBlock(pos.offset(3,0,0),wall.setValue(net.minecraft.world.level.block.WallTorchBlock.FACING,net.minecraft.core.Direction.NORTH),3);
+                level.setBlock(pos.offset(4,0,0),Blocks.CHEST.defaultBlockState(),3);
+                level.setBlock(pos.offset(5,0,0),Blocks.OAK_LEAVES.defaultBlockState().setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT,true),3);
+                level.setBlock(pos.offset(6,0,0),Blocks.BIRCH_LEAVES.defaultBlockState().setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT,true),3);
+                level.setBlock(pos.offset(7,0,0),Blocks.STONE.defaultBlockState(),3);
+            });
+            context.waitFor(mc->mc.level.getBlockState(fixture.get()).is(Blocks.GRASS_BLOCK)
+                && mc.level.getBlockState(fixture.get().east()).is(Blocks.SHORT_GRASS)
+                && mc.level.getBlockState(fixture.get().offset(2,0,0)).is(Blocks.TORCH)
+                && mc.level.getBlockState(fixture.get().offset(3,0,0)).is(Blocks.WALL_TORCH)
+                && mc.level.getBlockState(fixture.get().offset(4,0,0)).is(Blocks.CHEST)
+                && mc.level.getBlockState(fixture.get().offset(5,0,0)).is(Blocks.OAK_LEAVES)
+                && mc.level.getBlockState(fixture.get().offset(6,0,0)).is(Blocks.BIRCH_LEAVES));
+            context.runOnClient(mc->{
+                chat.clear();
+                var names=new SayItClient().names();
+                for(String keyword:List.of("잔디","횃불","상자","낙엽"))
+                    ClientPlayNetworking.send(new VoiceRequest(names.voice(RulesForClient.result(keyword))));
+            });
+            context.waitFor(mc->{
+                for(int i=0;i<=6;i++) if(!mc.level.getBlockState(fixture.get().offset(i,0,0)).isAir()) return false;
+                return chat.size()>=4;
+            });
+            context.runOnClient(mc->{
+                if(!mc.level.getBlockState(fixture.get().offset(7,0,0)).is(Blocks.STONE))
+                    throw new AssertionError("Unrelated stone was erased");
+                if(!chat.equals(List.of("Say It! 잔디 삭제됨","Say It! 횃불 삭제됨","Say It! 상자 삭제됨","Say It! 낙엽 삭제됨")))
+                    throw new AssertionError("Unexpected consecutive chat: "+chat);
             });
             System.out.println("SayIt Korean client roundtrip passed");
         }
