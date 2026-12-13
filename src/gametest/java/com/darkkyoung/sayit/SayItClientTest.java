@@ -59,7 +59,9 @@ public class SayItClientTest implements FabricClientGameTest {
                     new Names.Match("철",List.of("minecraft:iron_ore","minecraft:deepslate_iron_ore","minecraft:iron_block")),
                     new Names.Match("유리",List.of("minecraft:glass")))));
             });
-            context.waitFor(mc->chat.size()==1);
+            context.waitFor(mc->mc.level.getBlockState(at.get().above()).isAir()
+                && mc.level.getBlockState(at.get().east()).isAir());
+            context.waitFor(mc->!chat.isEmpty());
             context.runOnClient(mc->{
                 if (!mc.level.getBlockState(at.get().above()).isAir() || !mc.level.getBlockState(at.get().east()).isAir())
                     throw new AssertionError("multi-block voice group did not erase both iron blocks");

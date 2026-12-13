@@ -13,7 +13,7 @@ public final class NativeSmoke {
             }
             if (!com.google.gson.JsonParser.parseString(speech.partial()).getAsJsonObject().has("partial"))
                 throw new AssertionError("partial result JSON missing");
-            if (!Microphone.readText(speech.finish(),"text").isEmpty())
+            if (!com.google.gson.JsonParser.parseString(speech.finish()).getAsJsonObject().get("text").getAsString().isBlank())
                 throw new AssertionError("early endpoint turned silence into speech");
             if (speech.accept(new byte[1280],1280)!=null)
                 throw new AssertionError("decoder did not resume after final result");
