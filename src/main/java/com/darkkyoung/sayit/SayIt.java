@@ -102,6 +102,7 @@ public final class SayIt implements ModInitializer {
             var blocks=new HashSet<Block>();
             var items=new HashSet<net.minecraft.world.item.Item>();
             for (String id:match.ids()) {
+                if(!Names.allowedVoiceTarget(match.label(),id)) continue;
                 if(id.startsWith(Names.ITEM)){
                     if(!s.target.items()) continue;
                     var key=Identifier.tryParse(id.substring(Names.ITEM.length()));

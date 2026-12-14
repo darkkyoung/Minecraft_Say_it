@@ -10,9 +10,9 @@ final class Names {
     static final String ITEM="item/";
     private static final Set<String> FAMILIES=Set.of(
         "철","금","구리","석탄","레드스톤","청금석","에메랄드","다이아몬드","광석",
-        "돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
+        "심층","돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
         "짙은참나무","맹그로브나무","벚나무","창백한참나무","모래","유리","양털","콘크리트","잔디","횃불","상자","계단","울타리","문","판자","원목","화로","버튼","압력판","벽돌","슬래브","잎","나뭇잎","낙엽");
-    private static final Set<String> NON_KEYWORDS=Set.of("키","큰","작은","있는","없는","왼쪽","오른쪽","위","아래","여기","저기","지금","뭐야","있네","없네","있어","없어","많네","많아","너무","별로","가자","아니","맞아","그래","돌아","철수","철학","처리");
+    private static final Set<String> NON_KEYWORDS=Set.of("키","큰","작은","있는","없는","왼쪽","오른쪽","위","아래","여기","저기","지금","뭐야","있네","없네","있어","없어","많네","많아","너무","별로","가자","아니","맞아","그래","돌아","철수","철학","처리","블록","아이템","아몬드");
     static final Set<String> ENDINGS=Set.of("이","가","은","는","을","를","이랑","랑","하고","과","와",
         "도","만","에","에서","에도","으로","로","부터","까지","보다","이나","나","이든","든",
         "인데","이다","이야","입니다","이네","이구나","이었어","이었다","야","네","뿐");
@@ -60,24 +60,21 @@ final class Names {
 
     private void initializeVoice() {
         if (keywords!=null) return;
-        // Invert ALL localized names: exact keys are not exceptions to contains matching.
+        // Admit whole official names, whole words in those names, and explicit aliases.
+        // Only then do contains matching against localized target names. Arbitrary internal
+        // strings (아몬드 inside 다이아몬드) must not become standalone commands.
         // The longest spoken key wins; shorter keys within that same spoken phrase do not fire.
         var targets=new TreeMap<String,SortedSet<String>>();
         var spoken=new TreeSet<String>();
         for(var entry:namesById.entrySet()) {
-            String id=entry.getKey(), key=entry.getValue();
+            String key=entry.getValue();
             if(key.isEmpty()) continue;
-            if(KOREAN.matcher(key).matches()) spoken.add(key);
-            for(String token:labels.get(key).split(" ")) {
+            if(KOREAN.matcher(key).matches() && !NON_KEYWORDS.contains(key)) spoken.add(key);
+            // Also admit a complete Korean word after numeric prefixes such as 3단계.
+            for(String part:labels.get(key).split(" ")) {
+                String token=part.replaceFirst("^\\p{N}+","");
                 if(KOREAN.matcher(token).matches() && !NON_KEYWORDS.contains(token) && !ENDINGS.contains(token)
                     && (token.length()>=2 || token.equals(key) || FAMILIES.contains(token))) spoken.add(token);
-            }
-            // Every contiguous two-or-more-syllable fragment, including across spaces.
-            // Single syllables are limited to real standalone names or explicit families.
-            for(int i=0;i<key.length();i++) for(int j=i+2;j<=key.length();j++){
-                String fragment=key.substring(i,j);
-                if(!KOREAN.matcher(fragment).matches() || NON_KEYWORDS.contains(fragment) || ENDINGS.contains(fragment)) continue;
-                targets.computeIfAbsent(fragment,k->new TreeSet<>()).add(id);
             }
         }
         spoken.addAll(FAMILIES);
@@ -86,7 +83,7 @@ final class Names {
         for(String key:spoken) {
             var ids=targets.computeIfAbsent(key,k->new TreeSet<>());
             namesById.forEach((id,name)->{
-                if(name.contains(key) || registryFamily(key,id)) ids.add(id);
+                if(allowedVoiceTarget(key,id) && (name.contains(key) || registryFamily(key,id))) ids.add(id);
             });
         }
         var entries=new TreeMap<String,Match>();
@@ -162,6 +159,16 @@ final class Names {
         return aliases;
     }
 
+    // Reject generic pseudo-keywords and keep the deepslate material family separate
+    // from its embedded ores. Explicit ore names and metal keywords remain unchanged.
+    static boolean allowedVoiceTarget(String label,String id) {
+        String key=clean(label);
+        if(NON_KEYWORDS.contains(key)) return false;
+        if(!key.equals("심층") && !key.equals("심층암")) return true;
+        String path=id.startsWith(ITEM)?id.substring(ITEM.length()):id;
+        return !(path.startsWith("minecraft:deepslate_") && path.endsWith("_ore"));
+    }
+
     // Common spoken names that need not occur verbatim in localized block names.
     private static boolean registryFamily(String key,String id) {
         if(id.startsWith(ITEM)) id=id.substring(ITEM.length());
@@ -192,6 +199,8 @@ final class Names {
         for(int i=0;i<words.size() && matches.size()<MAX_GROUPS;) {
             Hit hit=null;
             String word=words.get(i);
+            // Generic words may still occur as part of a longer legitimate name,
+            // so attempt longest match first and only block the loose fallback below.
             for(var keyword:keywords.getOrDefault(word.charAt(0),List.of())) {
                 hit=match(words,i,keyword);
                 if(hit!=null) break;
@@ -204,6 +213,11 @@ final class Names {
             // Fused filler / imperfect spacing: accept known multi-syllable names inside a token.
             // Do not trigger one-syllable words (철 in 철수, 돌 in 돌아가자) or arbitrary
             // generated fragments inside unknown words. Longest match at each position wins.
+            if(NON_KEYWORDS.contains(word) || NON_KEYWORDS.stream().anyMatch(w->
+                word.startsWith(w) && ENDINGS.contains(word.substring(w.length())))){
+                i++;
+                continue;
+            }
             for(int offset=0;offset<word.length() && matches.size()<MAX_GROUPS;){
                 Keyword found=null;
                 for(var candidate:keywords.getOrDefault(word.charAt(offset),List.of())){
