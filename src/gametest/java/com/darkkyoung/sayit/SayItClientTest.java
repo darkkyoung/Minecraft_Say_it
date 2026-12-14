@@ -19,6 +19,10 @@ public class SayItClientTest implements FabricClientGameTest {
         if(block==null) throw new AssertionError("Missing registry fixture: "+id);
         return block;
     }
+    private static boolean expectedSubstring(String keyword,String id,String name) {
+        return name.contains(keyword) && (!(keyword.equals("심층") || keyword.equals("심층암"))
+            || !(id.startsWith("minecraft:deepslate_") && id.endsWith("_ore")));
+    }
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
@@ -42,10 +46,10 @@ public class SayItClientTest implements FabricClientGameTest {
                 // Exhaustive comparison against official names for all eligible multi-syllable full labels,
                 // plus a coverage check for every registered fragment in the matcher.
                 for(String keyword:new java.util.TreeSet<>(official.values())){
-                    if(!keyword.matches("[가-힣]{2,40}")) continue;
+                    if(!keyword.matches("[가-힣]{2,40}") || Names.NO_TARGET_WORDS.contains(keyword)) continue;
                     var match=names.voice(RulesForClient.result(keyword));
                     var actual=new java.util.HashSet<String>(); match.forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && !actual.contains(entry.getKey()))
+                    for(var entry:official.entrySet()) if(expectedSubstring(keyword,entry.getKey(),entry.getValue()) && !actual.contains(entry.getKey()))
                         throw new AssertionError("Missing substring target: "+keyword+" -> "+entry.getKey());
                     checked++;
                 }
@@ -53,7 +57,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 for(String keyword:fragments){
                     var actual=new java.util.HashSet<String>();
                     names.voice(RulesForClient.result(keyword)).forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && !actual.contains(entry.getKey()))
+                    for(var entry:official.entrySet()) if(expectedSubstring(keyword,entry.getKey(),entry.getValue()) && !actual.contains(entry.getKey()))
                         throw new AssertionError("Missing fragment target: "+keyword+" -> "+entry.getKey());
                 }
                 System.out.println("SayIt official substring full names checked="+checked+" fragments="+fragments.size());
@@ -72,9 +76,20 @@ public class SayItClientTest implements FabricClientGameTest {
                 for(String key:List.of("사암","테라코타","심층","심층암")){
                     var matches=names.voice(RulesForClient.result(key));
                     var actual=new java.util.HashSet<String>(); matches.forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(entry.getValue().contains(key) && !actual.contains(entry.getKey()))
+                    for(var entry:official.entrySet()) if(expectedSubstring(key,entry.getKey(),entry.getValue()) && !actual.contains(entry.getKey()))
                         throw new AssertionError("Missing material target: "+key+" -> "+entry.getKey());
                     if(actual.isEmpty()) throw new AssertionError("Empty material selection: "+key);
+                }
+                for(var mode:Session.Target.values()){
+                    var dict=mode==Session.Target.BLOCKS?names:new SayItClient().names(mode);
+                    for(String phrase:List.of("블록이 여기 있네","아몬드가 있네","아 몬드"))
+                        if(!dict.voice(RulesForClient.result(phrase)).isEmpty())
+                            throw new AssertionError("Non-target utterance matched: "+mode+" "+phrase);
+                    if(dict.voice(RulesForClient.result("다이아몬드")).isEmpty())
+                        throw new AssertionError("Diamond keyword lost: "+mode);
+                    for(var match:dict.voice(RulesForClient.result("심층암이 있네")))
+                        if(match.ids().stream().anyMatch(id->id.contains("deepslate_") && id.endsWith("_ore")))
+                            throw new AssertionError("Deepslate keyword included ore: "+mode);
                 }
                 var torch=names.voice(RulesForClient.result("횃불"));
                 if(torch.isEmpty() || !torch.getFirst().ids().containsAll(List.of("minecraft:torch","minecraft:wall_torch")))
@@ -224,20 +239,22 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 chat.clear();
                 var names=new SayItClient().names();
-                for(String keyword:List.of("사암","테라코타","심층"))
+                for(String keyword:List.of("블록","아몬드","사암","테라코타","심층암"))
                     for(var request:VoiceRequest.batches(names.voice(RulesForClient.result(keyword))))
                         ClientPlayNetworking.send(request);
             });
             context.waitFor(mc->{
-                for(int i=0;i<10;i++) if(!mc.level.getBlockState(materials.get().offset(i,0,0)).isAir()) return false;
+                for(int i=0;i<9;i++) if(!mc.level.getBlockState(materials.get().offset(i,0,0)).isAir()) return false;
                 var pos=materials.get();
                 return mc.level.getBlockState(new BlockPos(pos.getX(),pos.getY()+9,pos.getZ())).isAir()
                     && mc.level.getBlockState(new BlockPos(pos.getX(),mc.level.getMinY(),pos.getZ())).isAir()
                     && chat.size()>=3;
             });
             context.runOnClient(mc->{
+                if(!mc.level.getBlockState(materials.get().offset(9,0,0)).is(Blocks.DEEPSLATE_IRON_ORE))
+                    throw new AssertionError("Deepslate ore must survive the stone keyword");
                 if(!mc.level.getBlockState(materials.get().offset(10,0,0)).is(Blocks.STONE)) throw new AssertionError("Non-target stone erased");
-                if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
+                if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층암 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
             });
             var noisy=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
