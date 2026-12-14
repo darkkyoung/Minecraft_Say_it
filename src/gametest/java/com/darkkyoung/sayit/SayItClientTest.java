@@ -23,6 +23,24 @@ public class SayItClientTest implements FabricClientGameTest {
         return name.contains(keyword) && (!(keyword.equals("심층") || keyword.equals("심층암"))
             || !(id.startsWith("minecraft:deepslate_") && id.endsWith("_ore")));
     }
+    private static void actualReport(List<String> chat,int index,net.minecraft.world.level.block.Block... blocks) {
+        String line=chat.get(index);
+        if(!line.startsWith("Say It! ") || !line.endsWith(" 삭제됨"))
+            throw new AssertionError("Invalid deletion report: "+line);
+        var names=List.of(line.substring("Say It! ".length(),line.length()-" 삭제됨".length()).split(", "));
+        for(var block:blocks) {
+            String expected=net.minecraft.network.chat.Component.translatable(SayIt.reportKey(block)).getString();
+            if(!names.contains(expected)) throw new AssertionError("Missing actual block name "+expected+" in "+line);
+        }
+    }
+    private static void actualItemReport(List<String> chat,net.minecraft.world.item.Item... items){
+        String line=chat.getFirst();
+        var names=List.of(line.substring("Say It! ".length(),line.length()-" 삭제됨".length()).split(", "));
+        for(var item:items) {
+            String expected=net.minecraft.network.chat.Component.translatable(item.getDescriptionId()).getString();
+            if(!names.contains(expected)) throw new AssertionError("Missing actual item name "+expected+" in "+line);
+        }
+    }
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
@@ -176,8 +194,32 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("multi-block voice group did not erase both iron blocks");
                 if (mc.level.getBlockState(at.get().east().above()).getBlock()!=Blocks.COAL_ORE)
                     throw new AssertionError("non-target coal was erased");
-                if (!chat.equals(List.of("Say It! 철 삭제됨")))
-                    throw new AssertionError("Unexpected chat: "+chat);
+                if(chat.size()!=1) throw new AssertionError("Unexpected chat: "+chat);
+                actualReport(chat,0,Blocks.DEEPSLATE_IRON_ORE,Blocks.IRON_BLOCK);
+            });
+            // A surviving partial keyword must report concrete registry types, not the fragment.
+            var diamond=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                var pos=player.blockPosition().offset(5,5,3);diamond.set(pos);
+                player.level().setBlock(pos,Blocks.DIAMOND_BLOCK.defaultBlockState(),3);
+                player.level().setBlock(pos.east(),Blocks.DIAMOND_ORE.defaultBlockState(),3);
+            });
+            context.waitFor(mc->mc.level.getBlockState(diamond.get()).is(Blocks.DIAMOND_BLOCK)
+                && mc.level.getBlockState(diamond.get().east()).is(Blocks.DIAMOND_ORE));
+            context.runOnClient(mc->{
+                chat.clear();
+                var names=new SayItClient().names();
+                var selection=names.voice(RulesForClient.result("몬드"));
+                if(selection.isEmpty()) throw new AssertionError("Fragment fixture missing");
+                for(var request:VoiceRequest.batches(selection)) ClientPlayNetworking.send(request);
+            });
+            context.waitFor(mc->mc.level.getBlockState(diamond.get()).isAir()
+                && mc.level.getBlockState(diamond.get().east()).isAir() && !chat.isEmpty());
+            context.runOnClient(mc->{
+                if(chat.size()!=1 || chat.contains("Say It! 몬드 삭제됨"))
+                    throw new AssertionError("Fragment leaked to report "+chat);
+                actualReport(chat,0,Blocks.DIAMOND_BLOCK,Blocks.DIAMOND_ORE);
             });
             // Actual placement, dictionary, request, queue, server deletion and client sync.
             var fixture=new AtomicReference<BlockPos>();
@@ -219,8 +261,11 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 if(!mc.level.getBlockState(fixture.get().offset(7,0,0)).is(Blocks.STONE))
                     throw new AssertionError("Unrelated stone was erased");
-                if(!chat.equals(List.of("Say It! 잔디 삭제됨","Say It! 횃불 삭제됨","Say It! 상자 삭제됨","Say It! 낙엽 삭제됨")))
-                    throw new AssertionError("Unexpected consecutive chat: "+chat);
+                if(chat.size()!=4) throw new AssertionError("Unexpected consecutive chat: "+chat);
+                actualReport(chat,0,Blocks.GRASS_BLOCK,Blocks.SHORT_GRASS);
+                actualReport(chat,1,Blocks.TORCH);
+                actualReport(chat,2,Blocks.CHEST);
+                actualReport(chat,3,Blocks.OAK_LEAVES,Blocks.BIRCH_LEAVES);
             });
             var materials=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
@@ -254,7 +299,10 @@ public class SayItClientTest implements FabricClientGameTest {
                 if(!mc.level.getBlockState(materials.get().offset(9,0,0)).is(Blocks.DEEPSLATE_IRON_ORE))
                     throw new AssertionError("Deepslate ore must survive the stone keyword");
                 if(!mc.level.getBlockState(materials.get().offset(10,0,0)).is(Blocks.STONE)) throw new AssertionError("Non-target stone erased");
-                if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층암 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
+                if(chat.size()!=3) throw new AssertionError("Unexpected material chat "+chat);
+                actualReport(chat,0,Blocks.SANDSTONE,Blocks.SMOOTH_SANDSTONE,Blocks.RED_SANDSTONE,Blocks.SANDSTONE_STAIRS);
+                actualReport(chat,1,Blocks.TERRACOTTA,materialVariant("blue_terracotta"),materialVariant("blue_glazed_terracotta"));
+                actualReport(chat,2,Blocks.DEEPSLATE,Blocks.POLISHED_DEEPSLATE);
             });
             var noisy=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
@@ -279,7 +327,8 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 if(!mc.level.getBlockState(noisy.get().east().east()).is(Blocks.STONE))
                     throw new AssertionError("Unrelated stone erased");
-                if(!chat.contains("Say It! 안산암 삭제됨")) throw new AssertionError("Noisy transcript chat "+chat);
+                if(chat.size()!=1) throw new AssertionError("Noisy transcript chat "+chat);
+                actualReport(chat,0,Blocks.ANDESITE,Blocks.POLISHED_ANDESITE);
             });
             // User report: recognized 흑, not the written block name 흙.
             var soil=new AtomicReference<BlockPos>();
@@ -307,7 +356,8 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 if(!mc.level.getBlockState(soil.get().east().east()).is(Blocks.OBSIDIAN))
                     throw new AssertionError("흑 incorrectly erased 흑요석");
-                if(!chat.equals(List.of("Say It! 흙 삭제됨"))) throw new AssertionError("Soil alias chat "+chat);
+                if(chat.size()!=1) throw new AssertionError("Soil alias chat "+chat);
+                actualReport(chat,0,Blocks.DIRT,Blocks.COARSE_DIRT);
             });
             // Use a player-loaded chunk and query after the entity tracker has ticked.
             var support=at.get().offset(0,5,0);
@@ -365,7 +415,11 @@ public class SayItClientTest implements FabricClientGameTest {
                     var p=server.getPlayerList().getPlayers().getFirst();
                     if(!p.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !p.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()
                         || p.getInventory().getItem(1).getCount()!=3 || p.level().getBlockState(at.get()).isAir()!=mode.equals("both")
-                        || !chat.equals(List.of("Say It! 철 삭제됨"))) throw new AssertionError("Target mode "+mode+" "+chat);
+                        || chat.size()!=1) throw new AssertionError("Target mode "+mode+" "+chat);
+                });
+                context.runOnClient(mc->{
+                    actualItemReport(chat,Items.IRON_INGOT,Items.IRON_HELMET,Items.IRON_SWORD);
+                    if(mode.equals("both")) actualReport(chat,0,Blocks.IRON_ORE);
                 });
             }
             System.out.println("SayIt Korean client roundtrip passed");

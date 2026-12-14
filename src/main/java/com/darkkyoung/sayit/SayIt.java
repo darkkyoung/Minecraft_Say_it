@@ -17,12 +17,13 @@ import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
-    private record Group(Component name,Set<Block> blocks,boolean inventoryChanged) {}
+    private record Group(Set<Block> blocks,Set<Item> removedItems) {}
     private record Job(Sweep sweep,List<Group> groups) {}
     private final Map<UUID,Job> jobs = new LinkedHashMap<>();
     private final Map<UUID,ArrayDeque<Job>> pending=new HashMap<>();
@@ -91,7 +92,7 @@ public final class SayIt implements ModInitializer {
         Session s=permit(p);
         if (s==null || !s.target.blocks()) return;
         Block block=resolve(key,s.protect);
-        if (block!=null) start(p,s,List.of(new Group(block.getName(),Set.of(block),false)));
+        if (block!=null) start(p,s,List.of(new Group(Set.of(block),Set.of())));
     }
 
     private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
@@ -112,43 +113,57 @@ public final class SayIt implements ModInitializer {
                     if (block!=null) blocks.add(block);
                 }
             }
-            boolean changed=!items.isEmpty() && eraseItems(p,items);
-            if (changed || !blocks.isEmpty()) groups.add(new Group(Component.literal(match.label()),blocks,changed));
+            Set<Item> removedItems=items.isEmpty()?Set.of():eraseItems(p,items);
+            if (!removedItems.isEmpty() || !blocks.isEmpty()) groups.add(new Group(blocks,removedItems));
         }
-        if (groups.stream().anyMatch(Group::inventoryChanged)) p.inventoryMenu.broadcastChanges();
+        if (groups.stream().anyMatch(g->!g.removedItems().isEmpty())) p.inventoryMenu.broadcastChanges();
         if (!groups.isEmpty()) start(p,s,groups);
     }
 
-    private static boolean eraseItems(ServerPlayer p,Set<net.minecraft.world.item.Item> items){
-        if(p.containerMenu!=p.inventoryMenu) return false;
+    private static Set<Item> eraseItems(ServerPlayer p,Set<Item> items){
+        if(p.containerMenu!=p.inventoryMenu) return Set.of();
         var inventory=p.getInventory();
-        boolean changed=false;
+        var removed=new HashSet<Item>();
         for(int i=0;i<inventory.getContainerSize();i++){
             var stack=inventory.getItem(i);
             if(!stack.isEmpty() && items.contains(stack.getItem())){
+                removed.add(stack.getItem());
                 inventory.setItem(i,ItemStack.EMPTY);
-                changed=true;
             }
         }
         var carried=p.inventoryMenu.getCarried();
         if(!carried.isEmpty() && items.contains(carried.getItem())){
+            removed.add(carried.getItem());
             p.inventoryMenu.setCarried(ItemStack.EMPTY);
-            changed=true;
         }
-        if(changed) inventory.setChanged();
-        return changed;
+        if(!removed.isEmpty()) inventory.setChanged();
+        return Set.copyOf(removed);
     }
 
+    // Report actual removed registry types, never the spoken fragment or unremoved candidates.
+    // Translation keys also deduplicate a placed block and its corresponding inventory item.
+    static String reportKey(Block block){
+        var id=BuiltInRegistries.BLOCK.getKey(block);
+        if(id!=null && id.getPath().contains("wall_torch")){
+            var standing=Identifier.fromNamespaceAndPath(id.getNamespace(),id.getPath().replace("wall_torch","torch"));
+            if(BuiltInRegistries.BLOCK.containsKey(standing))
+                return BuiltInRegistries.BLOCK.getValue(standing).getDescriptionId();
+        }
+        return block.getDescriptionId();
+    }
     private void report(ServerPlayer p,List<Group> groups,Set<Block> removed){
+        var keys=new TreeSet<String>();
+        for(Block block:removed) keys.add(reportKey(block));
+        for(var group:groups) for(Item item:group.removedItems()) keys.add(item.getDescriptionId());
+        if(keys.isEmpty()) return;
         var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
         boolean first=true;
-        for(var group:groups){
-            if(!group.inventoryChanged && Collections.disjoint(group.blocks,removed)) continue;
+        for(String key:keys){
             if(!first) message.append(", ");
-            message.append(group.name);
+            message.append(Component.translatable(key));
             first=false;
         }
-        if(!first) p.sendSystemMessage(message.append(" 삭제됨"));
+        p.sendSystemMessage(message.append(" 삭제됨"));
     }
 
     private void start(ServerPlayer p,Session s,List<Group> groups) {
