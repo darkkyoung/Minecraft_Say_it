@@ -25,8 +25,8 @@ final class VoiceHud {
             g.fill(left,y+3,left+2,y+9,color);
         }
         String raw=mic.transcript();
-        String label=!mic.error().isEmpty()?mic.error():!mic.ready()?"준비 중":
-            mic.paused()?"일시 정지":raw.isEmpty()?(mic.mode()==Microphone.Mode.TEST?mic.testLabel()+" · 듣는 중":"듣는 중"):raw;
+        String label=!mic.error().isEmpty()?mic.error():!mic.ready()?mic.preparingLabel():
+            mic.paused()?"일시 정지":raw.isEmpty()?(mic.mode()==Microphone.Mode.TEST?mic.testLabel()+" · 듣는 중":mic.listeningLabel()):raw;
         if(raw.length()>0 && mic.mode()==Microphone.Mode.TEST)label=mic.testLabel()+" · "+label;
         while(label.length()>1 && mc.font.width(label)>width-24)
             label=label.substring(0,label.length()-1);

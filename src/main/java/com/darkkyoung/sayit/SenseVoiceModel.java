@@ -8,7 +8,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
-/** Download weights only on explicit opt-in, never send microphone input. */
+/** Download weights on hybrid microphone activation, never send microphone input. */
 final class SenseVoiceModel {
     static final String MODEL="model.int8.onnx", TOKENS="tokens.txt";
     private static final String SOURCE="https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/";

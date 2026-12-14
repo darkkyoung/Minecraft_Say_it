@@ -25,7 +25,10 @@ public final class SayItClient implements ClientModInitializer {
     private boolean running, hold, wantAssist;
     private final VoiceHud voiceHud=new VoiceHud(mic);
 
+    private java.nio.file.Path voiceConfig() { return FabricLoader.getInstance().getConfigDir().resolve("sayit"); }
+
     public void onInitializeClient() {
+        wantAssist=VoicePreference.load(voiceConfig(),SenseVoiceAssist.supported());
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
             Identifier.fromNamespaceAndPath("sayit","voice"),voiceHud::render);
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
@@ -86,6 +89,8 @@ public final class SayItClient implements ClientModInitializer {
             return 0;
         }
         wantAssist=hybrid;
+        try { VoicePreference.save(voiceConfig(),hybrid); }
+        catch(IOException e) { org.slf4j.LoggerFactory.getLogger("SayIt").warn("Could not save voice model preference",e); }
         message(hybrid?"보조 모델 테스트 · 첫 실행에 약 239 MB 다운로드 · 삭제 없음":"Vosk 테스트 · 삭제 없음");
         return change(Microphone.Mode.TEST);
     }
@@ -123,7 +128,7 @@ public final class SayItClient implements ClientModInitializer {
         }
         Names dict=names();
         if (dict==null) return 0;
-        mic.start(mode,FabricLoader.getInstance().getConfigDir().resolve("sayit"),dict,wantAssist,
+        mic.start(mode,voiceConfig(),dict,wantAssist,
                 Minecraft.getInstance()::execute,matches->{
                     if (running && ClientPlayNetworking.canSend(VoiceRequest.TYPE))
                         for(var request:VoiceRequest.batches(matches)) ClientPlayNetworking.send(request);

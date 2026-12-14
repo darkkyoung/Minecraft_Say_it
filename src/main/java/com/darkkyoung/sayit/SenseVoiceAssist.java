@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
-/** Opt-in second opinion. Vosk keeps ownership of the live stream and ordinary block matching. */
+/** Local second opinion. Vosk keeps ownership of the live stream and ordinary block matching. */
 final class SenseVoiceAssist implements AutoCloseable {
     private final OfflineRecognizer recognizer;
 
