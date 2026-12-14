@@ -52,6 +52,23 @@ public class EraseGameTest {
         });
     }
 
+    @GameTest(maxTicks=200,dimension="minecraft:overworld")
+    public void cascade(GameTestHelper h){
+        var w=h.getLevel();
+        var at=h.absolutePos(new BlockPos(7,45,7));
+        var area=new net.minecraft.world.phys.AABB(at.above()).inflate(2);
+        java.util.function.IntSupplier count=()->w.getEntities((net.minecraft.world.entity.Entity)null,area,
+                e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().getItem()==net.minecraft.world.item.Items.TORCH).size();
+        for(boolean silent:new boolean[]{true,false}){
+            w.setBlock(at,Blocks.STONE.defaultBlockState(),2);
+            w.setBlock(at.above(),Blocks.TORCH.defaultBlockState(),2);
+            DropScope.replace(w,at,Blocks.AIR.defaultBlockState(),silent);
+            h.assertTrue(w.getBlockState(at.above()).isAir() && !DropScope.active(),"support removed, scope restored");
+            h.assertTrue(silent?count.getAsInt()==0:count.getAsInt()>0,"check cascading torch drops");
+        }
+        h.succeed();
+    }
+
     @GameTest(maxTicks=1000,dimension="minecraft:overworld")
     public void denseCube(GameTestHelper h) {
         var w=h.getLevel();

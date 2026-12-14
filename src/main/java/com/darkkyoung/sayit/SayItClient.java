@@ -81,7 +81,13 @@ public final class SayItClient implements ClientModInitializer {
             }
             boolean personal=running && target.items() && game.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen;
             boolean pause=game.isPaused() || !game.isWindowActive() || (game.gui.screen()!=null && !personal);
-            mic.pause(pause || (hold && mic.mode()==Microphone.Mode.LIVE && !push.isDown()));
+            boolean held=push.isDown();
+            if(personal && hold && !pause){
+                var key=KeyMappingHelper.getBoundKeyOf(push);
+                if(key.getType()==InputConstants.Type.KEYBOARD && key.getValue()>0)
+                    held=InputConstants.isKeyDown(key.getValue());
+            }
+            mic.pause(pause || (hold && mic.mode()==Microphone.Mode.LIVE && !held));
             while (toggle.consumeClick()) {
                 if (!pause) change(mic.mode()==Microphone.Mode.OFF ? Microphone.Mode.LIVE : Microphone.Mode.OFF);
             }
@@ -109,8 +115,9 @@ public final class SayItClient implements ClientModInitializer {
         message(hybrid?"보조 모델 테스트 · 첫 실행에 약 239 MB 다운로드 · 삭제 없음":"Vosk 테스트 · 삭제 없음");
         return change(Microphone.Mode.TEST);
     }
-    Names names() {
-        if (names!=null) return names;
+    Names names() { return names(target); }
+    Names names(Session.Target target) {
+        if (names!=null && target==this.target) return names;
         var result=new Names();
         var game=Minecraft.getInstance();
         var file=game.getVanillaPackResources().fullResources().getResource(PackType.CLIENT_RESOURCES,
@@ -139,8 +146,8 @@ public final class SayItClient implements ClientModInitializer {
                 if(label==null) label=lang.get("block.minecraft."+id.getPath());
                 if(label!=null) result.add(Names.ITEM+id,label.getAsString());
             }
-            names=result;
-            return names;
+            if(target==this.target) names=result;
+            return result;
         } catch (IOException | RuntimeException e) { message("블록 사전 로드 실패 "+e.getMessage()); return null; }
     }
     private int change(Microphone.Mode mode) {

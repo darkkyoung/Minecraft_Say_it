@@ -23,6 +23,16 @@ public class SayItClientTest implements FabricClientGameTest {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
+                context.runOnClient(mc->{
+                    var screen=mc.gui.screen();
+                    var button=screen.children().stream()
+                        .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
+                        .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+                    button.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+                });
+                context.waitTicks(2);
+            }
             context.runOnClient(mc->mc.gui.screen().onClose());
             context.runOnClient(mc->{
                 var names=new SayItClient().names();
@@ -299,8 +309,10 @@ public class SayItClientTest implements FabricClientGameTest {
                 context.waitFor(mc->mc.player.getInventory().getItem(0).getCount()==12 && mc.level.getBlockState(at.get()).is(Blocks.IRON_ORE));
                 context.runOnClient(mc->{
                     chat.clear();
-                    ClientPlayNetworking.send(new VoiceRequest(List.of(new Names.Match("철",List.of(
-                        "minecraft:iron_ore","item/minecraft:iron_ingot","item/minecraft:iron_sword","item/minecraft:iron_helmet")))));
+                    var dict=new SayItClient().names(mode.equals("both")?Session.Target.BOTH:Session.Target.ITEMS);
+                    var selection=dict.voice(RulesForClient.result("철이 있네"));
+                    for(var request:VoiceRequest.batches(selection)) ClientPlayNetworking.send(request);
+                    if(mode.equals("items")) ClientPlayNetworking.send(new Request("minecraft:iron_ore"));
                 });
                 context.waitFor(mc->!chat.isEmpty() && mc.player.getInventory().getItem(0).isEmpty());
                 world.getServer().runOnServer(server->{
