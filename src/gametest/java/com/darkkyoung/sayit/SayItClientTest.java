@@ -292,6 +292,28 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("흑 incorrectly erased 흑요석");
                 if(!chat.equals(List.of("Say It! 흙 삭제됨"))) throw new AssertionError("Soil alias chat "+chat);
             });
+            // Use a player-loaded chunk and query after the entity tracker has ticked.
+            var support=at.get().offset(0,5,0);
+            var area=new net.minecraft.world.phys.AABB(support.above()).inflate(3);
+            for(boolean silent:new boolean[]{true,false}){
+                world.getServer().runOnServer(server->{
+                    var w=server.getPlayerList().getPlayers().getFirst().level();
+                    w.setBlock(support.below(),Blocks.STONE.defaultBlockState(),2);
+                    w.setBlock(support,Blocks.STONE.defaultBlockState(),2);
+                    w.setBlock(support.above(),Blocks.TORCH.defaultBlockState(),2);
+                    DropScope.replace(w,support,Blocks.AIR.defaultBlockState(),silent);
+                    if(!w.getBlockState(support.above()).isAir() || DropScope.active())
+                        throw new AssertionError("Support update failed");
+                });
+                context.waitTicks(3);
+                world.getServer().runOnServer(server->{
+                    var w=server.getPlayerList().getPlayers().getFirst().level();
+                    int drops=w.getEntities((net.minecraft.world.entity.Entity)null,area,
+                        e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().getItem()==Items.TORCH).size();
+                    System.out.println("SayIt torch cascade silent="+silent+" drops="+drops);
+                    if(silent?drops!=0:drops<1) throw new AssertionError("Unexpected torch cascade count "+drops+" silent="+silent);
+                });
+            }
             for(String mode:List.of("items","both")){
                 context.runOnClient(mc->{
                     for(String key:List.of("stop","setup",mode,"confirm"))
