@@ -13,6 +13,11 @@ final class Microphone {
     private final AtomicLong epoch=new AtomicLong();
     private volatile TargetDataLine active;
     private volatile boolean paused, muted;
+    private volatile Names.Sensitivity sensitivity=Names.Sensitivity.HIGH;
+    Names.Sensitivity sensitivity(){return sensitivity;}
+    void sensitivity(Names.Sensitivity value){
+        if(sensitivity!=value){sensitivity=value;discontinuity++;clearVisual();}
+    }
     private volatile long discontinuity;
     private Mode mode=Mode.OFF;
     private boolean ready, assisted, preparingAssist;
@@ -141,7 +146,7 @@ final class Microphone {
                             }
                             if (result==null && endpoint.ready(hasPartial)) result=speech.finish();
                             boolean complete=result!=null;
-                            var matches=complete?dict.voice(result):List.<Names.Match>of();
+                            var matches=complete?dict.voice(result,sensitivity):List.<Names.Match>of();
                             String raw=complete?readText(result,"text"):partial;
                             if (complete) {
                                 if (shortAudio!=null) {
@@ -151,7 +156,7 @@ final class Microphone {
                                         try {
                                             String heard=assist.transcribe(clip);
                                             if(!heard.isEmpty()) {
-                                                matches=dict.voice("{\"text\":\"흙\"}");
+                                                matches=dict.voice("{\"text\":\"흙\"}",sensitivity);
                                                 if(!matches.isEmpty()) raw=heard;
                                             }
                                         } catch (RuntimeException | LinkageError ex) {

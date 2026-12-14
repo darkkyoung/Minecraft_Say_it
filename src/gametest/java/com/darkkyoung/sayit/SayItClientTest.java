@@ -101,7 +101,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 for(var mode:Session.Target.values()){
                     var dict=mode==Session.Target.BLOCKS?names:new SayItClient().names(mode);
                     for(String phrase:List.of("블록이 여기 있네","아몬드가 있네","아 몬드"))
-                        if(!dict.voice(RulesForClient.result(phrase)).isEmpty())
+                        if(!dict.voice(RulesForClient.result(phrase),Names.Sensitivity.NORMAL).isEmpty())
                             throw new AssertionError("Non-target utterance matched: "+mode+" "+phrase);
                     if(dict.voice(RulesForClient.result("다이아몬드")).isEmpty())
                         throw new AssertionError("Diamond keyword lost: "+mode);
@@ -197,6 +197,24 @@ public class SayItClientTest implements FabricClientGameTest {
                 if(chat.size()!=1) throw new AssertionError("Unexpected chat: "+chat);
                 actualReport(chat,0,Blocks.DEEPSLATE_IRON_ORE,Blocks.IRON_BLOCK);
             });
+            // Opening the mid-game settings via the same request used by N must not restart the game.
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!settings")));
+            context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            context.runOnClient(mc->{
+                var screen=mc.gui.screen();
+                for(String label:List.of("낮음","적용")){
+                    var button=screen.children().stream()
+                        .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
+                        .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+                    button.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+                }
+            });
+            context.waitFor(mc->mc.gui.screen()==null);
+            world.getServer().runOnServer(server->{
+                var player=server.getPlayerList().getPlayers().getFirst();
+                if(player.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
+                    throw new AssertionError("Mid-game settings restarted challenge");
+            });
             // A surviving partial keyword must report concrete registry types, not the fragment.
             var diamond=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
@@ -284,7 +302,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 chat.clear();
                 var names=new SayItClient().names();
-                for(String keyword:List.of("블록","아몬드","사암","테라코타","심층암"))
+                for(String keyword:List.of("사암","테라코타","심층암"))
                     for(var request:VoiceRequest.batches(names.voice(RulesForClient.result(keyword))))
                         ClientPlayNetworking.send(request);
             });

@@ -31,14 +31,16 @@ public final class SayItClient implements ClientModInitializer {
 
     public void onInitializeClient() {
         wantAssist=VoicePreference.load(voiceConfig(),SenseVoiceAssist.supported());
+        mic.sensitivity(VoicePreference.loadSensitivity(voiceConfig()));
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
             Identifier.fromNamespaceAndPath("sayit","voice"),voiceHud::render);
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
         var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
+        var settings=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.settings",InputConstants.KEY_N,KeyMapping.Category.MISC));
         voiceHud.toggle=toggle;
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
-            if(state.startsWith("menu/")){pendingScreen=state;return;}
+            if(state.startsWith("menu/") || state.startsWith("settings/")){pendingScreen=state;return;}
             running=state.startsWith("running-");
             voiceHud.running=running;
             hold=state.startsWith("running-hold");
@@ -76,8 +78,15 @@ public final class SayItClient implements ClientModInitializer {
             }
             if(pendingScreen!=null && (game.gui.screen()==null || game.gui.screen() instanceof ChallengeScreen)){
                 game.gui.setScreen(new ChallengeScreen(pendingScreen,this::session,
-                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString()));
+                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString(),
+                        mic.sensitivity(),this::setSensitivity));
                 pendingScreen=null;
+            }
+            while(settings.consumeClick()){
+                if(game.gui.screen()==null && game.isWindowActive() && supported()){
+                    mic.pause(true);
+                    session("settings");
+                }
             }
             boolean personal=running && target.items() && game.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen;
             boolean pause=game.isPaused() || !game.isWindowActive() || (game.gui.screen()!=null && !personal);
@@ -98,6 +107,11 @@ public final class SayItClient implements ClientModInitializer {
         });
     }
 
+    private void setSensitivity(Names.Sensitivity value){
+        mic.sensitivity(value);
+        try{VoicePreference.saveSensitivity(voiceConfig(),value);}
+        catch(IOException ex){org.slf4j.LoggerFactory.getLogger("SayIt").warn("Could not save sensitivity",ex);}
+    }
     private int session(String action) {
         if(!supported()) return 0;
         ClientPlayNetworking.send(new Request("!"+action));

@@ -6,6 +6,14 @@ import java.nio.file.*;
 
 final class VoicePreference {
     private static final String FILE="voice-model.txt";
+    static Names.Sensitivity loadSensitivity(Path config){
+        try{return Names.Sensitivity.valueOf(Files.readString(config.resolve("voice-sensitivity.txt"),StandardCharsets.UTF_8).strip());}
+        catch(IOException | IllegalArgumentException ex){return Names.Sensitivity.HIGH;}
+    }
+    static void saveSensitivity(Path config,Names.Sensitivity value) throws IOException {
+        Files.createDirectories(config);
+        Files.writeString(config.resolve("voice-sensitivity.txt"),value.name()+"\n",StandardCharsets.UTF_8);
+    }
     static boolean load(Path config,boolean supported) {
         if(!supported) return false;
         try { return !Files.readString(config.resolve(FILE),StandardCharsets.UTF_8).strip().equals("vosk"); }

@@ -8,6 +8,11 @@ import com.google.gson.JsonParser;
 /** Resolve exact typed names separately from bounded Korean voice keyword matches. */
 final class Names {
     static final String ITEM="item/";
+    enum Sensitivity {
+        LOW("낮음","정식 이름만 인식"), NORMAL("보통","이름·단어·유사 발음"), HIGH("높음","부분 문자열까지 넓게 인식");
+        final String label, detail;
+        Sensitivity(String label,String detail){this.label=label;this.detail=detail;}
+    }
     private static final Set<String> FAMILIES=Set.of(
         "철","금","구리","석탄","레드스톤","청금석","에메랄드","다이아몬드","광석",
         "돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
@@ -103,7 +108,6 @@ final class Names {
         }
         var entries=new TreeMap<String,Match>();
         targets.forEach((key,ids)->{
-            if(noTargetKey(key)) return;
             if(key.equals("심층") || key.equals("심층암"))
                 ids.removeIf(Names::isDeepslateOre);
             String label=labels.getOrDefault(key,key);
@@ -144,8 +148,7 @@ final class Names {
         var index=new HashMap<Character,List<Keyword>>();
         for (var entry:entries.entrySet())
             index.computeIfAbsent(entry.getKey().charAt(0),k->new ArrayList<>()).add(new Keyword(entry.getKey(),entry.getValue()));
-        for(String key:NO_TARGET_WORDS)
-            index.computeIfAbsent(key.charAt(0),k->new ArrayList<>()).add(new Keyword(key,null));
+
         index.values().forEach(list->list.sort(Comparator.comparingInt((Keyword k)->k.key.length()).reversed()));
         keywords=index;
     }
@@ -199,7 +202,19 @@ final class Names {
         };
     }
 
-    List<Match> voice(String json) {
+    List<Match> voice(String json) { return voice(json,Sensitivity.HIGH); }
+
+    private boolean accepts(Keyword keyword,Sensitivity sensitivity) {
+        if(sensitivity==Sensitivity.HIGH) return true;
+        if(noTargetKey(keyword.key)) return false;
+        return sensitivity==Sensitivity.NORMAL ? grammar.contains(keyword.key) : labels.containsKey(keyword.key);
+    }
+    private Match selection(Keyword keyword,Sensitivity sensitivity) {
+        if(sensitivity!=Sensitivity.LOW) return keyword.match;
+        var ids=keyword.match.ids().stream().filter(id->keyword.key.equals(namesById.get(id))).toList();
+        return ids.isEmpty()?null:new Match(keyword.match.label(),ids);
+    }
+    List<Match> voice(String json,Sensitivity sensitivity) {
         initializeVoice();
         var words=new ArrayList<String>();
         try {
@@ -216,21 +231,24 @@ final class Names {
             Hit hit=null;
             String word=words.get(i);
             for(var keyword:keywords.getOrDefault(word.charAt(0),List.of())) {
+                if(!accepts(keyword,sensitivity)) continue;
                 hit=match(words,i,keyword);
                 if(hit!=null) break;
             }
             if(hit!=null){
-                if(hit.keyword.match!=null) matches.add(hit.keyword.match);
+                var selected=selection(hit.keyword,sensitivity);
+                if(selected!=null) matches.add(selected);
                 i=hit.next;
                 continue;
             }
+            if(sensitivity!=Sensitivity.HIGH){i++;continue;}
             // Fused filler / imperfect spacing: accept known multi-syllable names inside a token.
             // Do not trigger one-syllable words (철 in 철수, 돌 in 돌아가자) or arbitrary
             // generated fragments inside unknown words. Longest match at each position wins.
             for(int offset=0;offset<word.length() && matches.size()<MAX_GROUPS;){
                 Keyword found=null;
                 for(var candidate:keywords.getOrDefault(word.charAt(offset),List.of())){
-                    if(candidate.key.length()>=2 && (candidate.match==null || grammar.contains(candidate.key))
+                    if(candidate.key.length()>=2 && grammar.contains(candidate.key)
                         && word.startsWith(candidate.key,offset)){found=candidate;break;}
                 }
                 if(found==null) offset++;
