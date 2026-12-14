@@ -15,7 +15,7 @@ final class Microphone {
     private volatile boolean paused;
     private volatile long discontinuity;
     private Mode mode=Mode.OFF;
-    private boolean ready, assisted;
+    private boolean ready, assisted, preparingAssist;
     private Thread worker;
     private float level;
     private String transcript="", error="";
@@ -32,7 +32,9 @@ final class Microphone {
     String error() { return System.nanoTime()-errorAt<5_000_000_000L?error:""; }
     boolean paused() { return paused; }
     boolean ready() { return ready; }
-    String testLabel() { return assisted?"보조 테스트":"테스트"; }
+    String testLabel() { return assisted?"Hybrid 테스트":"Vosk 테스트"; }
+    String preparingLabel() { return preparingAssist?"Hybrid 준비 중 · 첫 실행 모델 다운로드":"준비 중"; }
+    String listeningLabel() { return assisted?"Hybrid · 듣는 중":"듣는 중"; }
     private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
     private void showFrame(float input,String raw,boolean complete,boolean accepted) {
         level=input>=level?input:level*0.72f+input*0.28f;
@@ -51,7 +53,7 @@ final class Microphone {
     void stop() {
         epoch.incrementAndGet();
         mode=Mode.OFF;
-        ready=false; assisted=false;
+        ready=false; assisted=false; preparingAssist=false;
         clearVisual(); error=""; errorAt=0;
         var line=active;
         if (line!=null) line.close();
@@ -83,6 +85,7 @@ final class Microphone {
         stop();
         if (choice==Mode.OFF) return;
         mode=choice;
+        preparingAssist=wantAssist;
         long generation=epoch.get();
         Thread previous=worker;
         worker=Thread.ofPlatform().daemon().name("SayIt-microphone").start(()->{
@@ -99,7 +102,7 @@ final class Microphone {
                         if (epoch.get()!=generation) return;
                         line.start();
                         dispatch.accept(()->{
-                            if (epoch.get()==generation) { ready=true; assisted=assist!=null; }
+                            if (epoch.get()==generation) { ready=true; assisted=assist!=null; preparingAssist=false; }
                         });
                         long lastReset=discontinuity;
                         byte[] frame=new byte[1280];
