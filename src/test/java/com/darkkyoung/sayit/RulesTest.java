@@ -150,13 +150,40 @@ class RulesTest {
         assertEquals(java.util.List.of("minecraft:stage_fixture"),n.voice(result(0.95,"단계")).getFirst().ids());
         assertEquals(4,n.voice(result(0.95,"사암")).getFirst().ids().size());
         assertEquals(3,n.voice(result(0.95,"테라코타")).getFirst().ids().size());
-        assertEquals(4,n.voice(result(0.95,"심층")).getFirst().ids().size());
-        assertEquals(4,n.voice(result(0.95,"심층암")).getFirst().ids().size());
+        assertEquals(2,n.voice(result(0.95,"심층")).getFirst().ids().size());
+        assertEquals(2,n.voice(result(0.95,"심층암")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:smooth_sandstone"),n.voice(result(0.95,"매끄러운","사암")).getFirst().ids());
         assertEquals(4,n.voice(result(0.65,"사암")).getFirst().ids().size());
         assertEquals(4,n.voice(result(0.59,"사암")).getFirst().ids().size());
         assertEquals(4,n.voice(result(0.99,"여기","사암이","있네")).getFirst().ids().size());
         assertEquals(java.util.List.of("minecraft:sandstone"),java.util.List.of(n.text("사암")));
+    }
+
+    @Test void validKeywordsOnlyAndDeepslateOreException() {
+        var n=dictionary();
+        n.add("minecraft:deepslate","심층암");
+        n.add("minecraft:polished_deepslate","윤나는 심층암");
+        n.add("minecraft:deepslate_bricks","심층암 벽돌");
+        n.add("minecraft:deepslate_diamond_ore","심층암 다이아몬드 광석");
+        n.add("minecraft:diamond_ore","다이아몬드 광석");
+        n.add("minecraft:diamond_block","다이아몬드 블록");
+        n.add("item/minecraft:deepslate_diamond_ore","심층암 다이아몬드 광석");
+        n.add("item/minecraft:diamond","다이아몬드");
+        for(String word:java.util.List.of("블록","블록이","블록이 있네","아몬드","아몬드가","아몬드 뭐야","아이템","몬드"))
+            assertTrue(n.voice(result(0.99,word)).isEmpty(),word);
+        assertFalse(n.words().contains("블록"));
+        assertFalse(n.words().contains("아몬드"));
+        assertFalse(n.fragments().contains("아몬드"));
+        for(String word:java.util.List.of("심층암","심층","심층암이 있네")){
+            var ids=n.voice(result(0.99,word)).getFirst().ids();
+            assertEquals(java.util.List.of("minecraft:deepslate","minecraft:deepslate_bricks","minecraft:polished_deepslate"),ids);
+        }
+        assertEquals(java.util.List.of("minecraft:deepslate_iron_ore"),n.voice(result(0.99,"심층암 철 광석")).getFirst().ids());
+        assertTrue(n.voice(result(0.99,"철")).getFirst().ids().contains("minecraft:deepslate_iron_ore"));
+        assertEquals(5,n.voice(result(0.99,"다이아몬드")).getFirst().ids().size());
+        assertEquals(java.util.List.of("minecraft:diamond_block"),n.voice(result(0.99,"다이아몬드 블록")).getFirst().ids());
+        assertFalse(Names.allowedVoiceTarget("심층암","item/minecraft:deepslate_diamond_ore"));
+        assertTrue(Names.allowedVoiceTarget("다이아몬드","item/minecraft:deepslate_diamond_ore"));
     }
 
     @Test void noisyFinalTranscriptStillTriggersKnownKeywords() {

@@ -39,7 +39,7 @@ final class KoreanSpeech implements AutoCloseable {
             if (vocabulary.isEmpty()) throw new IOException("한국어 블록 사전이 비어 있습니다.");
             // Give normal conversation and confusable non-commands paths in the decoder grammar.
             for (var word:List.of("삭제","안녕하세요","여기","저기","좋아","뭐야","아니","맞아","그래",
-                    "지금","네","어","음","블록","있다","있어","있네","없네","없다","없는데","찾았다","보여",
+                    "지금","네","어","음","블록","아이템","아몬드","[unk]","있다","있어","있네","없네","없다","없는데","찾았다","보여",
                     "보이네","많네","많아","너무","별로","돌아","돌아서","가자","철수","철학","처리"))
                 add(vocabulary,inModel,word);
             for (String particle:Names.ENDINGS) if (inModel.test(particle)) vocabulary.add(particle);

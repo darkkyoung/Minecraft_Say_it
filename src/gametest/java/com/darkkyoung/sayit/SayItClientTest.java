@@ -39,13 +39,13 @@ public class SayItClientTest implements FabricClientGameTest {
                 if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
                 var official=names.officialNames();
                 int checked=0;
-                // Exhaustive comparison against official names for all eligible multi-syllable full labels,
-                // plus a coverage check for every registered fragment in the matcher.
+                // Exhaustive comparison for complete official names and admitted vocabulary.
+                // Generic words and arbitrary intra-word fragments are not commands.
                 for(String keyword:new java.util.TreeSet<>(official.values())){
                     if(!keyword.matches("[가-힣]{2,40}")) continue;
                     var match=names.voice(RulesForClient.result(keyword));
                     var actual=new java.util.HashSet<String>(); match.forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && !actual.contains(entry.getKey()))
+                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && Names.allowedVoiceTarget(keyword,entry.getKey()) && !actual.contains(entry.getKey()))
                         throw new AssertionError("Missing substring target: "+keyword+" -> "+entry.getKey());
                     checked++;
                 }
@@ -53,8 +53,12 @@ public class SayItClientTest implements FabricClientGameTest {
                 for(String keyword:fragments){
                     var actual=new java.util.HashSet<String>();
                     names.voice(RulesForClient.result(keyword)).forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && !actual.contains(entry.getKey()))
+                    for(var entry:official.entrySet()) if(entry.getValue().contains(keyword) && Names.allowedVoiceTarget(keyword,entry.getKey()) && !actual.contains(entry.getKey()))
                         throw new AssertionError("Missing fragment target: "+keyword+" -> "+entry.getKey());
+                }
+                for(String key:List.of("블록","블록이","아몬드","아몬드가","아이템")){
+                    if(!names.voice(RulesForClient.result(key)).isEmpty())
+                        throw new AssertionError("Pseudo-keyword accepted: "+key);
                 }
                 System.out.println("SayIt official substring full names checked="+checked+" fragments="+fragments.size());
                 // Ensure a large multi-family selection is never silently discarded at packet boundary.
@@ -72,7 +76,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 for(String key:List.of("사암","테라코타","심층","심층암")){
                     var matches=names.voice(RulesForClient.result(key));
                     var actual=new java.util.HashSet<String>(); matches.forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(entry.getValue().contains(key) && !actual.contains(entry.getKey()))
+                    for(var entry:official.entrySet()) if(entry.getValue().contains(key) && Names.allowedVoiceTarget(key,entry.getKey()) && !actual.contains(entry.getKey()))
                         throw new AssertionError("Missing material target: "+key+" -> "+entry.getKey());
                     if(actual.isEmpty()) throw new AssertionError("Empty material selection: "+key);
                 }
@@ -224,12 +228,12 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 chat.clear();
                 var names=new SayItClient().names();
-                for(String keyword:List.of("사암","테라코타","심층"))
+                for(String keyword:List.of("사암","테라코타","심층암"))
                     for(var request:VoiceRequest.batches(names.voice(RulesForClient.result(keyword))))
                         ClientPlayNetworking.send(request);
             });
             context.waitFor(mc->{
-                for(int i=0;i<10;i++) if(!mc.level.getBlockState(materials.get().offset(i,0,0)).isAir()) return false;
+                for(int i=0;i<9;i++) if(!mc.level.getBlockState(materials.get().offset(i,0,0)).isAir()) return false;
                 var pos=materials.get();
                 return mc.level.getBlockState(new BlockPos(pos.getX(),pos.getY()+9,pos.getZ())).isAir()
                     && mc.level.getBlockState(new BlockPos(pos.getX(),mc.level.getMinY(),pos.getZ())).isAir()
@@ -237,7 +241,22 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             context.runOnClient(mc->{
                 if(!mc.level.getBlockState(materials.get().offset(10,0,0)).is(Blocks.STONE)) throw new AssertionError("Non-target stone erased");
-                if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
+                if(!mc.level.getBlockState(materials.get().offset(9,0,0)).is(Blocks.DEEPSLATE_IRON_ORE))
+                    throw new AssertionError("Deepslate material erased an ore");
+                if(!chat.equals(List.of("Say It! 사암 삭제됨","Say It! 테라코타 삭제됨","Say It! 심층암 삭제됨"))) throw new AssertionError("Unexpected material chat "+chat);
+                chat.clear();
+                var names=new SayItClient().names();
+                for(String key:List.of("블록","아몬드")){
+                    for(var request:VoiceRequest.batches(names.voice(RulesForClient.result(key))))
+                        ClientPlayNetworking.send(request);
+                }
+                // Explicit ore names still work.
+                for(var request:VoiceRequest.batches(names.voice(RulesForClient.result("심층암 철 광석"))))
+                    ClientPlayNetworking.send(request);
+            });
+            context.waitFor(mc->mc.level.getBlockState(materials.get().offset(9,0,0)).isAir() && !chat.isEmpty());
+            context.runOnClient(mc->{
+                if(!chat.equals(List.of("Say It! 심층암 철 광석 삭제됨"))) throw new AssertionError("Explicit ore chat "+chat);
             });
             var noisy=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
