@@ -11,6 +11,15 @@ class VoicePreferenceTest {
         assertTrue(VoicePreference.load(config,true));
         assertFalse(VoicePreference.load(config,false));
     }
+    @Test void persistsSensitivityAcrossRestarts() throws Exception {
+        assertEquals(Names.Sensitivity.HIGH,VoicePreference.loadSensitivity(config));
+        for(var level:Names.Sensitivity.values()){
+            VoicePreference.saveSensitivity(config,level);
+            assertEquals(level,VoicePreference.loadSensitivity(config));
+        }
+        Files.writeString(config.resolve("voice-sensitivity.txt"),"invalid");
+        assertEquals(Names.Sensitivity.HIGH,VoicePreference.loadSensitivity(config));
+    }
     @Test void persistsModelChoiceAcrossRestarts() throws Exception {
         VoicePreference.save(config,false);
         assertFalse(VoicePreference.load(config,true));
