@@ -12,7 +12,7 @@ final class Microphone {
     enum Mode { OFF, TEST, LIVE }
     private final AtomicLong epoch=new AtomicLong();
     private volatile TargetDataLine active;
-    private volatile boolean paused;
+    private volatile boolean paused, muted;
     private volatile long discontinuity;
     private Mode mode=Mode.OFF;
     private boolean ready, assisted, preparingAssist;
@@ -22,19 +22,23 @@ final class Microphone {
     private boolean finalized, rejected;
     private long transcriptAt, errorAt, frameAt;
 
-    float level() { return mode==Mode.OFF || paused || !ready || System.nanoTime()-frameAt>350_000_000L ? 0 : level; }
+    float level() { return mode==Mode.OFF || muted || paused || !ready || System.nanoTime()-frameAt>350_000_000L ? 0 : level; }
     boolean finalized() { return finalized; }
     boolean rejected() { return rejected; }
     String transcript() {
-        if (mode==Mode.OFF || paused || !ready || System.nanoTime()-transcriptAt>2_500_000_000L) return "";
+        if (mode==Mode.OFF || muted || paused || !ready || System.nanoTime()-transcriptAt>2_500_000_000L) return "";
         return transcript;
     }
     String error() { return System.nanoTime()-errorAt<5_000_000_000L?error:""; }
     boolean paused() { return paused; }
+    boolean muted() { return muted; }
+    void mute(boolean state) {
+        if(muted!=state){muted=state; discontinuity++; clearVisual();}
+    }
     boolean ready() { return ready; }
     String testLabel() { return assisted?"Hybrid 테스트":"Vosk 테스트"; }
-    String preparingLabel() { return preparingAssist?"Hybrid 준비 중 · 첫 실행 모델 다운로드":"준비 중"; }
-    String listeningLabel() { return assisted?"Hybrid · 듣는 중":"듣는 중"; }
+    String preparingLabel() { return preparingAssist?"음성 모델 준비 중":"준비 중"; }
+    String listeningLabel() { return "듣는 중"; }
     private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
     private void showFrame(float input,String raw,boolean complete,boolean accepted) {
         level=input>=level?input:level*0.72f+input*0.28f;
@@ -44,7 +48,7 @@ final class Microphone {
 
     Mode mode() { return mode; }
     String label() {
-        if (mode==Mode.OFF) return "꺼짐";
+        if (mode==Mode.OFF || muted) return "꺼짐";
         return (!ready?"준비 중":paused?"일시 정지":mode==Mode.TEST?"테스트 · 삭제 없음":"켜짐 · 영구 삭제");
     }
     void pause(boolean state) {
@@ -53,6 +57,7 @@ final class Microphone {
     void stop() {
         epoch.incrementAndGet();
         mode=Mode.OFF;
+        muted=false;
         ready=false; assisted=false; preparingAssist=false;
         clearVisual(); error=""; errorAt=0;
         var line=active;
@@ -111,10 +116,11 @@ final class Microphone {
                         var endpoint=new SpeechEndpoint();
                         ShortSpeechAudio shortAudio=assist==null?null:new ShortSpeechAudio();
                         while (epoch.get()==generation && line.isOpen()) {
+                            long beforeRead=discontinuity;
                             int n=line.read(frame,0,frame.length);
                             if (n<=0) break;
                             long stamp=discontinuity;
-                            if (paused || stamp!=lastReset) {
+                            if (muted || paused || stamp!=lastReset || stamp!=beforeRead) {
                                 if (stamp!=lastReset) {
                                     speech.reset();
                                     endpoint.resetInput();
@@ -141,7 +147,7 @@ final class Microphone {
                                 if (shortAudio!=null) {
                                     float[] clip=matches.isEmpty()?shortAudio.clip():null;
                                     shortAudio.reset();
-                                    if(clip!=null && epoch.get()==generation && !paused && stamp==discontinuity) {
+                                    if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity) {
                                         try {
                                             String heard=assist.transcribe(clip);
                                             if(!heard.isEmpty()) {
@@ -161,7 +167,7 @@ final class Microphone {
                             String shown=raw;
                             var accepted=matches;
                             dispatch.accept(()->{
-                                if (epoch.get()!=generation || paused || stamp!=discontinuity) return;
+                                if (epoch.get()!=generation || muted || paused || stamp!=discontinuity) return;
                                 showFrame(volume,shown,complete,!accepted.isEmpty());
                                 if (choice==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
                             });

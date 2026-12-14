@@ -1,6 +1,6 @@
 package com.darkkyoung.sayit;
 
-/** Per-player, per-connection challenge state. No world reset; player inventory is cleared at confirmed start. */
+/** Per-player, per-connection challenge state. No world reset; optional player inventory clear at confirmed start. */
 final class Session {
     enum Stage { WELCOME, SETUP, COUNTDOWN, RUNNING }
     enum Target {
@@ -11,7 +11,7 @@ final class Session {
     Target target=Target.BLOCKS;
     Stage stage=Stage.WELCOME;
     int size=48, remaining;
-    boolean hold=false, drops=false, protect=false;
+    boolean hold=false, drops=false, protect=false, clearInventory=true;
     boolean running() { return stage==Stage.RUNNING; }
     boolean setup() { return stage==Stage.SETUP; }
     boolean change(String key) {
@@ -27,6 +27,8 @@ final class Session {
             case "drops-off" -> drops=false;
             case "protect-on" -> protect=true;
             case "protect-off" -> protect=false;
+            case "clear-on" -> clearInventory=true;
+            case "clear-off" -> clearInventory=false;
             default -> { return false; }
         }
         return true;

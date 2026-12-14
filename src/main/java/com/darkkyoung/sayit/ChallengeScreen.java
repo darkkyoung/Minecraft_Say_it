@@ -28,6 +28,7 @@ final class ChallengeScreen extends Screen {
             draft.hold=Boolean.parseBoolean(a[4]);
             draft.drops=Boolean.parseBoolean(a[5]);
             draft.protect=Boolean.parseBoolean(a[6]);
+            if(a.length>7) draft.clearInventory=Boolean.parseBoolean(a[7]);
             page=switch(draft.stage){case WELCOME->0;case SETUP->2;case RUNNING->3;case COUNTDOWN->4;};
         }
     }
@@ -47,15 +48,16 @@ final class ChallengeScreen extends Screen {
         send.accept(draft.hold?"hold":"always");
         send.accept(draft.drops?"drops-on":"drops-off");
         send.accept(draft.protect?"protect-on":"protect-off");
+        send.accept(draft.clearInventory?"clear-on":"clear-off");
         send.accept("confirm");
         onClose();
     }
     @Override protected void init(){
         x=(width-284)/2;
-        y=(height-214)/2;
+        y=(height-panelHeight())/2;
         if(page==0){
             button(16,162,252,"§a§l게임 시작",()->show(1));
-            button(16,185,252,"나중에  ·  /sayit",this::onClose);
+            button(16,185,252,"나중에",this::onClose);
         } else if(page==1){
             button(16,184,78,"이전",()->show(0));
             button(98,184,170,"§b모드 설정  >",()->show(2));
@@ -64,52 +66,87 @@ final class ChallengeScreen extends Screen {
                 String name=switch(t){case BLOCKS->"블록";case ITEMS->"아이템";case BOTH->"블록+아이템";};
                 button(12+88*t.ordinal(),54,84,(draft.target==t?"§a● ":"")+name,()->{draft.target=t;show(2);});
             }
-            button(100,77,172,draft.target.blocks()?draft.size+" × "+draft.size+"  ·  세로 전체":"소지품 전체",()->{
+            button(100,77,172,draft.target.blocks()?draft.size+" × "+draft.size+" × "+draft.size:"소지품 전체",()->{
                 if(draft.target.blocks()){draft.size=draft.size%64+16;show(2);}
             });
             button(100,100,172,draft.hold?push+" 누르는 동안":"상시 인식",()->{draft.hold=!draft.hold;show(2);});
             if(draft.target.blocks()){
-                button(12,123,128,"드롭 "+(draft.drops?"§6ON":"§bOFF"),()->{draft.drops=!draft.drops;show(2);});
-                button(144,123,128,"상자 등 보호 "+(draft.protect?"§aON":"§6OFF"),()->{draft.protect=!draft.protect;show(2);});
+                button(208,123,64,draft.drops?"§aON":"§bOFF",()->{draft.drops=!draft.drops;show(2);});
+                button(208,151,64,draft.protect?"§aON":"§6OFF",()->{draft.protect=!draft.protect;show(2);});
             }
-            button(12,184,78,"이전",()->show(1));
-            button(94,184,178,"§a§l게임 시작  ·  3초",this::confirm);
+            button(208,179,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
+            button(12,211,78,"이전",()->show(1));
+            button(94,211,178,"§a§l게임 시작 (3초)",this::confirm);
         } else {
             button(16,161,252,"계속하기",this::onClose);
             button(16,184,252,page==3?"게임 종료":"시작 취소",()->{send.accept(page==3?"stop":"cancel");onClose();});
         }
+    }
+    private int panelHeight(){return page==2?240:214;}
+    // In-game pixel illustration: the same ore disappears from the stone wall after speech.
+    private void example(GuiGraphicsExtractor g){
+        int top=y+47;
+        for(int side=0;side<2;side++){
+            int left=x+24+side*144;
+            g.fill(left-3,top-3,left+93,top+45,0xff263941);
+            for(int r=0;r<3;r++) for(int c=0;c<6;c++){
+                int a=left+c*15,b=top+r*14;
+                boolean ore=(r==0&&c==3)||(r==1&&c==2)||(r==2&&c==4);
+                g.fill(a,b,a+14,b+13,ore&&side==1?0xff071217:0xff626d70);
+                if(ore&&side==1) continue;
+                g.fill(a+1,b+1,a+13,b+2,0xff899496);
+                g.fill(a+3,b+6,a+7,b+8,0xff4e585c);
+                g.fill(a+9,b+9,a+12,b+11,0xff81898a);
+                if(ore){
+                    g.fill(a+3,b+3,a+6,b+6,0xffd7ad8c);
+                    g.fill(a+8,b+6,a+11,b+9,0xffbb8767);
+                }
+            }
+        }
+        g.text(font,"철!",x+129,y+52,MINT,true);
+        g.text(font,"→",x+133,y+68,MINT,true);
+        g.text(font,"말하기 전",x+45,y+94,WHITE,true);
+        g.text(font,"말한 뒤",x+194,y+94,WHITE,true);
     }
     private void line(GuiGraphicsExtractor g,int top,String text,int color){
         g.text(font,text,x+16,y+top,color,true);
     }
     @Override public void extractBackground(GuiGraphicsExtractor g){
         g.fill(0,0,width,height,0x55030911);
-        for(int i=6;i>0;i-=2) g.fill(x-i,y-i+2,x+284+i,y+216+i,0x33000000);
-        g.fill(x,y,x+284,y+214,PANEL);
-        int h=switch(page){case 2->52;case 1->86;default->120;};
-        int w=Math.max(284,h*3);
-        g.blit(GuiPipeline.TEXTURED,ART,x,y,(w-284)*0.8f,(w/3-h)*0.43f,284,h,w,w/3);
-        g.fillGradient(x,y+h/4,x+284,y+h,0x00101c24,PANEL);
+        for(int i=6;i>0;i-=2) g.fill(x-i,y-i+2,x+284+i,y+panelHeight()+2+i,0x33000000);
+        g.fill(x,y,x+284,y+panelHeight(),PANEL);
+        if(page!=1){
+            int h=page==2?48:120;
+            int w=Math.max(284,h*3);
+            g.blit(GuiPipeline.TEXTURED,ART,x,y,(w-284)*0.8f,(w/3-h)*0.43f,284,h,w,w/3);
+            g.fillGradient(x,y+h/4,x+284,y+h,0x00101c24,PANEL);
+        }
         line(g,14,"§lSAY IT!",MINT);
         if(page<3) line(g,30,"0"+(page+1)+"  /  03     "+new String[]{"챌린지","모드 소개","모드 설정"}[page],WHITE);
         if(page==0){
             line(g,114,"§l말하는 순간, 사라집니다.",WHITE);
             line(g,134,"목소리만으로 달라지는 생존에 도전하세요.",MINT);
         } else if(page==1){
-            line(g,83,"‘철이 있네’라고 말하면?",MINT);
-            line(g,99,"주변 철 광석이나 소지한 철 도구가 사라져요.",WHITE);
-            line(g,115,"다음 화면에서 삭제 대상을 고르세요.",WHITE);
-            line(g,131,"마이크 "+toggle+"  ·  메뉴 /sayit  ·  목표는 엔더 드래곤!",WHITE);
-            line(g,155,"삭제는 영구적입니다. 새 월드를 권장해요.",0xffffbe84);
+            example(g);
+            line(g,111,"말한 이름의 블록이나 소지품이 사라집니다.",WHITE);
+            g.fill(x+12,y+132,x+272,y+156,0xff233d38);
+            line(g,139,"§l목표: 엔더 드래곤 처치",MINT);
+            line(g,165,"삭제는 영구적입니다. 새 월드를 권장해요.",0xffffbe84);
         } else if(page==2){
             line(g,82,"삭제 범위",WHITE);
             line(g,105,"마이크",WHITE);
-            if(!draft.target.blocks()) line(g,128,"개인 인벤토리에서도 듣습니다. 장비 포함",MINT);
-            line(g,147,draft.target.blocks()&&!draft.protect?"보호 OFF  ·  상자 속 물건도 잃을 수 있어요.":"선택한 대상은 복구할 수 없습니다.",0xffffbe84);
-            line(g,163,"시작 시 소지품·장비 전체 삭제 후 서바이벌 전환",0xffff9379);
+            if(draft.target.blocks()){
+                line(g,123,"블록 아이템 드롭",WHITE);
+                line(g,134,"음성 삭제 시 전리품 "+(draft.drops?"생성":"없음"),MINT);
+                line(g,151,"특수 블록 보호",WHITE);
+                line(g,162,draft.protect?"상자·화로 등 보호":"상자·화로도 삭제 가능",0xffffbe84);
+            }else line(g,128,"개인 인벤토리와 장비를 대상으로 합니다.",MINT);
+            line(g,179,"시작 시 인벤토리 초기화",WHITE);
+            line(g,190,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
         } else {
             line(g,112,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
-            line(g,133,target()+"  ·  "+(draft.hold?push+" 누르는 동안":"상시 인식"),WHITE);
+            line(g,130,"삭제 대상: "+target(),WHITE);
+            line(g,145,draft.hold?push+" 누르는 동안":"상시 인식",WHITE);
         }
     }
 }

@@ -108,7 +108,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 player.level().setBlock(pos.above(),Blocks.DEEPSLATE_IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(pos.east(),Blocks.IRON_BLOCK.defaultBlockState(),3);
                 player.level().setBlock(pos.east().above(),Blocks.COAL_ORE.defaultBlockState(),3);
-                player.level().setBlock(new BlockPos(pos.getX(),player.level().getMaxY(),pos.getZ()),Blocks.IRON_ORE.defaultBlockState(),3);
+                player.level().setBlock(new BlockPos(pos.getX(),pos.getY()+11,pos.getZ()),Blocks.IRON_ORE.defaultBlockState(),3);
                 player.level().setBlock(player.blockPosition().offset(20,4,1),Blocks.IRON_ORE.defaultBlockState(),3);
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).getBlock()==Blocks.IRON_ORE);
@@ -139,7 +139,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 mc.player.connection.sendCommand("sayit delete 철 광석");
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).isAir());
-            context.waitFor(mc->mc.level.getBlockState(new BlockPos(at.get().getX(),mc.level.getMaxY(),at.get().getZ())).isAir());
+            context.waitFor(mc->mc.level.getBlockState(new BlockPos(at.get().getX(),at.get().getY()+11,at.get().getZ())).isAir());
             context.runOnClient(mc->{
                 if (mc.level.getBlockState(at.get().above()).getBlock()!=Blocks.DEEPSLATE_IRON_ORE)
                     throw new AssertionError("compound ore was deleted");
@@ -215,8 +215,8 @@ public class SayItClientTest implements FabricClientGameTest {
                     Blocks.TERRACOTTA,materialVariant("blue_terracotta"),materialVariant("blue_glazed_terracotta"),
                     Blocks.DEEPSLATE,Blocks.POLISHED_DEEPSLATE,Blocks.DEEPSLATE_IRON_ORE,Blocks.STONE);
                 for(int i=0;i<blocks.size();i++) player.level().setBlock(pos.offset(i,0,0),blocks.get(i).defaultBlockState(),3);
-                // Same family far below/above player, verifies full vertical scan.
-                player.level().setBlock(new BlockPos(pos.getX(),player.level().getMaxY(),pos.getZ()),Blocks.SMOOTH_SANDSTONE.defaultBlockState(),3);
+                // Same family at the upper cube edge and clipped lower world edge.
+                player.level().setBlock(new BlockPos(pos.getX(),pos.getY()+9,pos.getZ()),Blocks.SMOOTH_SANDSTONE.defaultBlockState(),3);
                 player.level().setBlock(new BlockPos(pos.getX(),player.level().getMinY(),pos.getZ()),Blocks.TERRACOTTA.defaultBlockState(),3);
             });
             context.waitFor(mc->mc.level.getBlockState(materials.get()).is(Blocks.SANDSTONE)
@@ -231,7 +231,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitFor(mc->{
                 for(int i=0;i<10;i++) if(!mc.level.getBlockState(materials.get().offset(i,0,0)).isAir()) return false;
                 var pos=materials.get();
-                return mc.level.getBlockState(new BlockPos(pos.getX(),mc.level.getMaxY(),pos.getZ())).isAir()
+                return mc.level.getBlockState(new BlockPos(pos.getX(),pos.getY()+9,pos.getZ())).isAir()
                     && mc.level.getBlockState(new BlockPos(pos.getX(),mc.level.getMinY(),pos.getZ())).isAir()
                     && chat.size()>=3;
             });
@@ -315,13 +315,20 @@ public class SayItClientTest implements FabricClientGameTest {
                 });
             }
             for(String mode:List.of("items","both")){
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.getInventory().setItem(2,new ItemStack(Items.DIAMOND,7));
+                    p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));
+                });
                 context.runOnClient(mc->{
-                    for(String key:List.of("stop","setup",mode,"confirm"))
+                    for(String key:List.of("stop","setup",mode,"clear-off","confirm"))
                         ClientPlayNetworking.send(new Request("!"+key));
                 });
                 context.waitTicks(75);
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
+                    if(p.getInventory().getItem(2).getCount()!=7 || !p.getItemBySlot(EquipmentSlot.HEAD).is(Items.DIAMOND_HELMET))
+                        throw new AssertionError("clear-off must keep inventory and armor");
                     p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,12));
                     p.getInventory().setItem(1,new ItemStack(Items.DIAMOND,3));
                     p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
