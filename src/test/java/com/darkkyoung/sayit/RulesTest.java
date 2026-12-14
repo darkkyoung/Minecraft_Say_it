@@ -167,8 +167,12 @@ class RulesTest {
         n.add("minecraft:diamond_block","다이아몬드 블록");
         n.add("minecraft:diamond_ore","다이아몬드 광석");
         n.add("item/minecraft:diamond","다이아몬드");
+        n.add("item/minecraft:command_block_minecart","명령 블록이 실린 광산 수레");
         assertFalse(n.words().contains("블록"));
         assertFalse(n.fragments().contains("아몬드"));
+        assertFalse(n.fragments().contains("블록이"));
+        assertEquals(java.util.List.of("item/minecraft:command_block_minecart"),
+            n.voice(result(0.99,"명령","블록이","실린","광산","수레")).getFirst().ids());
         for(String phrase:java.util.List.of("블록","블록이 있네","이 블록을","아몬드","아몬드가","아 몬드가","여기아몬드가있네"))
             assertTrue(n.voice(result(0.99,phrase.split(" "))).isEmpty(),phrase);
         assertEquals(n.voice(result(0.99,"철이","있네")),n.voice(result(0.99,"아","몬드가","철이","있네")));

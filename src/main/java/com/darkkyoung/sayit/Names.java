@@ -60,6 +60,16 @@ final class Names {
         return !s.isEmpty() && s.length()<=MAX_LABEL && s.matches("[가-힣]+(?: [가-힣]+)*");
     }
 
+    private static boolean noTargetKey(String key) {
+        // A localized name can itself contain the ignored word with a particle
+        // (e.g. 블록이 in 명령 블록이 실린 광산 수레).
+        for(String word:NO_TARGET_WORDS) {
+            if(key.equals(word) || (key.startsWith(word) && ENDINGS.contains(key.substring(word.length()))))
+                return true;
+        }
+        return false;
+    }
+
     private void initializeVoice() {
         if (keywords!=null) return;
         // Invert localized names for contains matching, with narrow gameplay exceptions.
@@ -93,7 +103,7 @@ final class Names {
         }
         var entries=new TreeMap<String,Match>();
         targets.forEach((key,ids)->{
-            if(NO_TARGET_WORDS.contains(key)) return;
+            if(noTargetKey(key)) return;
             if(key.equals("심층") || key.equals("심층암"))
                 ids.removeIf(Names::isDeepslateOre);
             String label=labels.getOrDefault(key,key);
@@ -114,7 +124,7 @@ final class Names {
             if(original==null) continue;
             for(String alias:pronunciationVariants(key)){
                 if(entries.containsKey(alias) || NON_KEYWORDS.contains(alias) || ENDINGS.contains(alias)
-                    || NO_TARGET_WORDS.contains(alias)) continue;
+                    || noTargetKey(alias)) continue;
                 pronunciation.computeIfAbsent(alias,k->new ArrayList<>()).add(original);
             }
         }
