@@ -34,6 +34,24 @@ public class EraseGameTest {
         });
     }
 
+    @GameTest(maxTicks=400,dimension="minecraft:overworld")
+    public void drain(GameTestHelper h){
+        var w=h.getLevel();
+        var at=h.absolutePos(new BlockPos(6,55,6));
+        var wet=net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED;
+        w.setBlock(at,Blocks.OAK_FENCE.defaultBlockState().setValue(wet,true),2);
+        w.setBlock(at.east().below(),Blocks.STONE.defaultBlockState(),2);
+        w.setBlock(at.east(),Blocks.SEAGRASS.defaultBlockState(),2);
+        w.setBlock(at.west(),Blocks.WATER.defaultBlockState(),2);
+        var scan=new Sweep(w,at,Blocks.WATER,null,16,false,true);
+        h.succeedWhen(()->{
+            h.assertTrue(scan.step(System.nanoTime()+4_000_000L),"wait for drain");
+            h.assertTrue(w.getBlockState(at).is(Blocks.OAK_FENCE) && !w.getBlockState(at).getValue(wet),"dry intact fence");
+            h.assertTrue(w.getBlockState(at.east()).isAir() && w.getBlockState(at.west()).isAir(),"water and seagrass");
+            h.assertTrue(scan.removedKinds.contains(Blocks.WATER) && !DropScope.active(),"scope restored");
+        });
+    }
+
     @GameTest(maxTicks=1000,dimension="minecraft:overworld")
     public void denseCube(GameTestHelper h) {
         var w=h.getLevel();
@@ -51,7 +69,7 @@ public class EraseGameTest {
             int before=scan.removed;
             count[0]++;
             boolean done=scan.step(System.nanoTime()+4_000_000L);
-            if (scan.removed-before>2048) throw new AssertionError("write budget exceeded");
+            if (scan.removed-before>1024) throw new AssertionError("write budget exceeded");
             h.assertTrue(done,"still working");
             h.assertTrue(scan.removed==110592 && scan.skipped==0,"entire dense cube removed");
             for (var at:BlockPos.betweenClosed(min,max))

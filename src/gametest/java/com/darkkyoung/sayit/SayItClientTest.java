@@ -22,6 +22,8 @@ public class SayItClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
+            context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            context.runOnClient(mc->mc.gui.screen().onClose());
             context.runOnClient(mc->{
                 var names=new SayItClient().names();
                 if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
@@ -280,6 +282,34 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("흑 incorrectly erased 흑요석");
                 if(!chat.equals(List.of("Say It! 흙 삭제됨"))) throw new AssertionError("Soil alias chat "+chat);
             });
+            for(String mode:List.of("items","both")){
+                context.runOnClient(mc->{
+                    for(String key:List.of("stop","setup",mode,"confirm"))
+                        ClientPlayNetworking.send(new Request("!"+key));
+                });
+                context.waitTicks(75);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,12));
+                    p.getInventory().setItem(1,new ItemStack(Items.DIAMOND,3));
+                    p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+                    p.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.IRON_SWORD));
+                    p.level().setBlock(at.get(),Blocks.IRON_ORE.defaultBlockState(),3);
+                });
+                context.waitFor(mc->mc.player.getInventory().getItem(0).getCount()==12 && mc.level.getBlockState(at.get()).is(Blocks.IRON_ORE));
+                context.runOnClient(mc->{
+                    chat.clear();
+                    ClientPlayNetworking.send(new VoiceRequest(List.of(new Names.Match("철",List.of(
+                        "minecraft:iron_ore","item/minecraft:iron_ingot","item/minecraft:iron_sword","item/minecraft:iron_helmet")))));
+                });
+                context.waitFor(mc->!chat.isEmpty() && mc.player.getInventory().getItem(0).isEmpty());
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    if(!p.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !p.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()
+                        || p.getInventory().getItem(1).getCount()!=3 || p.level().getBlockState(at.get()).isAir()!=mode.equals("both")
+                        || !chat.equals(List.of("Say It! 철 삭제됨"))) throw new AssertionError("Target mode "+mode+" "+chat);
+                });
+            }
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }

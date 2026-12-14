@@ -3,6 +3,12 @@ package com.darkkyoung.sayit;
 /** Per-player, per-connection challenge state. No world reset; player inventory is cleared at confirmed start. */
 final class Session {
     enum Stage { WELCOME, SETUP, COUNTDOWN, RUNNING }
+    enum Target {
+        BLOCKS, ITEMS, BOTH;
+        boolean blocks(){return this!=ITEMS;}
+        boolean items(){return this!=BLOCKS;}
+    }
+    Target target=Target.BLOCKS;
     Stage stage=Stage.WELCOME;
     int size=48, remaining;
     boolean hold=false, drops=false, protect=false;
@@ -12,6 +18,9 @@ final class Session {
         if (!setup()) return false;
         switch(key) {
             case "16","32","48","64" -> size=Integer.parseInt(key);
+            case "blocks" -> target=Target.BLOCKS;
+            case "items" -> target=Target.ITEMS;
+            case "both" -> target=Target.BOTH;
             case "always" -> hold=false;
             case "hold" -> hold=true;
             case "drops-on" -> drops=true;

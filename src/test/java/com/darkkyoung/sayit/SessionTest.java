@@ -11,6 +11,24 @@ class SessionTest {
    var other=new Session();assertFalse(other.running());assertEquals(48,other.size);assertFalse(other.protect);
    s.reset();assertFalse(s.running());
  }
+ @Test void modes(){
+   var s=new Session();
+   assertEquals(Session.Target.BLOCKS,s.target);
+   assertFalse(s.change("both"));
+   s.stage=Session.Stage.SETUP;
+   assertTrue(s.change("items")); assertFalse(s.target.blocks()); assertTrue(s.target.items());
+   assertTrue(s.change("both")); assertTrue(s.target.blocks()); assertTrue(s.target.items());
+   assertTrue(s.confirm()); assertFalse(s.change("blocks"));
+ }
+ @Test void separateRegistries(){
+   var n=new Names();
+   n.add("minecraft:iron_block","철 블록");
+   n.add("item/minecraft:iron_block","철 블록");
+   n.add("item/minecraft:iron_sword","철 검");
+   assertEquals("minecraft:iron_block",n.text("철 블록"));
+   assertEquals(3,n.voice("{\"text\":\"철이 있네\"}").getFirst().ids().size());
+   assertEquals(java.util.List.of("item/minecraft:iron_sword"),n.voice("{\"text\":\"철 검\"}").getFirst().ids());
+ }
  @Test void sizes(){
    for(int size:new int[]{16,32,48,64})
      assertEquals(size*size*384,Cube.split(-17,80,-9,-64,319,size).stream().mapToInt(Cube.Part::volume).sum());

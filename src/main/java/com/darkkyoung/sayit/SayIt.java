@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
-    private record Group(Component name,Set<Block> blocks) {}
+    private record Group(Component name,Set<Block> blocks,boolean inventoryChanged) {}
     private record Job(Sweep sweep,List<Group> groups) {}
     private final Map<UUID,Job> jobs = new LinkedHashMap<>();
     private final Map<UUID,ArrayDeque<Job>> pending=new HashMap<>();
@@ -43,7 +43,7 @@ public final class SayIt implements ModInitializer {
             if(!handler.player.isRemoved()) {
                 var s=new Session(); sessions.put(handler.player.getUUID(),s);
                 if(allowed(handler.player) && ServerPlayNetworking.canSend(handler.player,SessionState.TYPE)) {
-                    state(handler.player,"welcome"); ChallengeMenu.show(handler.player,s);
+                    state(handler.player,"welcome");
                 }
             }
         }));
@@ -89,9 +89,9 @@ public final class SayIt implements ModInitializer {
 
     private void submit(ServerPlayer p,String key) {
         Session s=permit(p);
-        if (s==null) return;
+        if (s==null || !s.target.blocks()) return;
         Block block=resolve(key,s.protect);
-        if (block!=null) start(p,s,List.of(new Group(block.getName(),Set.of(block))));
+        if (block!=null) start(p,s,List.of(new Group(block.getName(),Set.of(block),false)));
     }
 
     private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
@@ -100,22 +100,61 @@ public final class SayIt implements ModInitializer {
         var groups=new ArrayList<Group>();
         for (var match:matches) {
             var blocks=new HashSet<Block>();
+            var items=new HashSet<net.minecraft.world.item.Item>();
             for (String id:match.ids()) {
-                Block block=resolve(id,s.protect);
-                if (block!=null) blocks.add(block);
+                if(id.startsWith(Names.ITEM)){
+                    if(!s.target.items()) continue;
+                    var key=Identifier.tryParse(id.substring(Names.ITEM.length()));
+                    if(key!=null && key.getNamespace().equals("minecraft") && BuiltInRegistries.ITEM.containsKey(key))
+                        items.add(BuiltInRegistries.ITEM.getValue(key));
+                } else if(s.target.blocks()){
+                    Block block=resolve(id,s.protect);
+                    if (block!=null) blocks.add(block);
+                }
             }
-            if (!blocks.isEmpty()) groups.add(new Group(Component.literal(match.label()),blocks));
+            boolean changed=!items.isEmpty() && eraseItems(p,items);
+            if (changed || !blocks.isEmpty()) groups.add(new Group(Component.literal(match.label()),blocks,changed));
         }
-        if (!groups.isEmpty()) {
-            LOG.debug("Accepted voice erase groups={}, eligible IDs={}",groups.size(),groups.stream().mapToInt(g->g.blocks.size()).sum());
-            start(p,s,groups);
+        if (groups.stream().anyMatch(Group::inventoryChanged)) p.inventoryMenu.broadcastChanges();
+        if (!groups.isEmpty()) start(p,s,groups);
+    }
+
+    private static boolean eraseItems(ServerPlayer p,Set<net.minecraft.world.item.Item> items){
+        if(p.containerMenu!=p.inventoryMenu) return false;
+        var inventory=p.getInventory();
+        boolean changed=false;
+        for(int i=0;i<inventory.getContainerSize();i++){
+            var stack=inventory.getItem(i);
+            if(!stack.isEmpty() && items.contains(stack.getItem())){
+                inventory.setItem(i,ItemStack.EMPTY);
+                changed=true;
+            }
         }
-        else LOG.debug("No eligible block IDs (protection or invalid ID)");
+        var carried=p.inventoryMenu.getCarried();
+        if(!carried.isEmpty() && items.contains(carried.getItem())){
+            p.inventoryMenu.setCarried(ItemStack.EMPTY);
+            changed=true;
+        }
+        if(changed) inventory.setChanged();
+        return changed;
+    }
+
+    private void report(ServerPlayer p,List<Group> groups,Set<Block> removed){
+        var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
+        boolean first=true;
+        for(var group:groups){
+            if(!group.inventoryChanged && Collections.disjoint(group.blocks,removed)) continue;
+            if(!first) message.append(", ");
+            message.append(group.name);
+            first=false;
+        }
+        if(!first) p.sendSystemMessage(message.append(" 삭제됨"));
     }
 
     private void start(ServerPlayer p,Session s,List<Group> groups) {
         var blocks=new HashSet<Block>();
         for (var group:groups) blocks.addAll(group.blocks);
+        if(blocks.isEmpty()){report(p,groups,Set.of());return;}
         UUID user=p.getUUID();
         var job=new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect),groups);
         if(jobs.containsKey(user)) pending.computeIfAbsent(user,k->new ArrayDeque<>()).addLast(job);
@@ -136,7 +175,7 @@ public final class SayIt implements ModInitializer {
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
                 p.setGameMode(GameType.SURVIVAL);
-                state(p,s.hold?"running-hold":"running-always");
+                state(p,(s.hold?"running-hold":"running-always")+"/"+s.target);
                 title(p,"§a§l시작!");
 
             }else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
@@ -154,17 +193,7 @@ public final class SayIt implements ModInitializer {
             if (sweep.step(end)) {
                 jobs.remove(entry.getKey());
                 LOG.debug("Erase finished: removed={}, skipped={}, kinds={}",sweep.removed,sweep.skipped,sweep.removedKinds.size());
-                if (sweep.removed>0) {
-                    var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
-                    boolean first=true;
-                    for (var group:job.groups) {
-                        if (Collections.disjoint(group.blocks,sweep.removedKinds)) continue;
-                        if (!first) message.append(", ");
-                        message.append(group.name);
-                        first=false;
-                    }
-                    p.sendSystemMessage(message.append(" 삭제됨"));
-                } else LOG.debug("Erase completed with no matching eligible positions; skipped={}",sweep.skipped);
+                report(p,job.groups,sweep.removedKinds);
                 var queue=pending.get(entry.getKey());
                 if(queue!=null){
                     var next=queue.pollFirst();
@@ -195,9 +224,9 @@ public final class SayIt implements ModInitializer {
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         switch(key){
-            case "menu" -> ChallengeMenu.show(p,s);
-            case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;ChallengeMenu.show(p,s);}}
-            case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");ChallengeMenu.show(p,s);}}
+            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect);
+            case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
+            case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");}}
             case "confirm" -> {if(s.confirm()){
                 previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
                 p.setGameMode(GameType.ADVENTURE);
@@ -206,9 +235,9 @@ public final class SayIt implements ModInitializer {
             case "stop" -> {if(s.running()){
                 jobs.remove(p.getUUID());pending.remove(p.getUUID());
                 restoreMode(p);
-                s.reset();state(p,"welcome");ChallengeMenu.show(p,s);
+                s.reset();state(p,"welcome");
             }}
-            default -> {if(s.change(key)) ChallengeMenu.show(p,s);}
+            default -> s.change(key);
         }
     }
     private static void tell(ServerPlayer p,String message) {

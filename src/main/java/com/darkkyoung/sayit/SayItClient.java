@@ -22,6 +22,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 public final class SayItClient implements ClientModInitializer {
     private final Microphone mic=new Microphone();
     private Names names;
+    private Session.Target target=Session.Target.BLOCKS;
+    private String pendingScreen;
     private boolean running, hold, wantAssist;
     private final VoiceHud voiceHud=new VoiceHud(mic);
 
@@ -33,16 +35,23 @@ public final class SayItClient implements ClientModInitializer {
             Identifier.fromNamespaceAndPath("sayit","voice"),voiceHud::render);
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
         var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
+        voiceHud.toggle=toggle;
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
+            if(state.startsWith("menu/")){pendingScreen=state;return;}
             running=state.startsWith("running-");
-            hold=state.equals("running-hold");
+            voiceHud.running=running;
+            hold=state.startsWith("running-hold");
             if(!running) mic.stop();
+            pendingScreen=state.equals("welcome")?state:null;
             if(state.equals("countdown") || running) {
-                if(ctx.client().gui.screen()!=null) ctx.client().gui.setScreen(null);
-                ctx.client().gui.hud.getChat().clearMessages(false);
+                if(ctx.client().gui.screen() instanceof ChallengeScreen) ctx.client().gui.setScreen(null);
             }
-            if(running) change(Microphone.Mode.LIVE);
+            if(running){
+                var next=state.contains("/")?Session.Target.valueOf(state.split("/")[1]):Session.Target.BLOCKS;
+                if(next!=target){target=next;names=null;}
+                change(Microphone.Mode.LIVE);
+            }
         });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->
             dispatcher.register(literal("sayit")
@@ -59,13 +68,19 @@ public final class SayItClient implements ClientModInitializer {
                         .then(literal("hybrid").executes(c->selectVoice(true)))))
                 .then(literal("delete").then(argument("block",StringArgument.greedyString())
                     .executes(c->erase(StringArgument.getString(c,"block")))))));
-        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; running=false; hold=false;});
+        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; pendingScreen=null; target=Session.Target.BLOCKS; voiceHud.running=false; running=false; hold=false;});
         ClientTickEvents.END_CLIENT_TICK.register(game->{
             if (game.player==null || game.level==null) {
                 if (mic.mode()!=Microphone.Mode.OFF) mic.stop();
                 return;
             }
-            boolean pause=game.isPaused() || !game.isWindowActive() || game.gui.screen()!=null;
+            if(pendingScreen!=null && (game.gui.screen()==null || game.gui.screen() instanceof ChallengeScreen)){
+                game.gui.setScreen(new ChallengeScreen(pendingScreen,this::session,
+                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString()));
+                pendingScreen=null;
+            }
+            boolean personal=running && target.items() && game.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen;
+            boolean pause=game.isPaused() || !game.isWindowActive() || (game.gui.screen()!=null && !personal);
             mic.pause(pause || (hold && mic.mode()==Microphone.Mode.LIVE && !push.isDown()));
             while (toggle.consumeClick()) {
                 if (!pause) change(mic.mode()==Microphone.Mode.OFF ? Microphone.Mode.LIVE : Microphone.Mode.OFF);
@@ -103,7 +118,7 @@ public final class SayItClient implements ClientModInitializer {
         if (file==null) { message("공식 한국어 언어 파일을 찾지 못했습니다."); return null; }
         try (Reader reader=new InputStreamReader(file.get(),StandardCharsets.UTF_8)) {
             var lang=JsonParser.parseReader(reader).getAsJsonObject();
-            for (var block:BuiltInRegistries.BLOCK) {
+            if(target.blocks()) for (var block:BuiltInRegistries.BLOCK) {
                 var id=BuiltInRegistries.BLOCK.getKey(block);
                 if (id==null || SayIt.resolve(id.toString(),false)==null) continue;
                 var label=lang.get(block.getDescriptionId());
@@ -115,6 +130,14 @@ public final class SayItClient implements ClientModInitializer {
                     if(shared!=null) label=shared;
                 }
                 result.add(id.toString(),label==null?"":label.getAsString());
+            }
+            if(target.items()) for(var item:BuiltInRegistries.ITEM){
+                var id=BuiltInRegistries.ITEM.getKey(item);
+                if(id==null || !id.getNamespace().equals("minecraft") || item==net.minecraft.world.item.Items.AIR) continue;
+                var label=lang.get(item.getDescriptionId());
+                if(label==null) label=lang.get("item.minecraft."+id.getPath());
+                if(label==null) label=lang.get("block.minecraft."+id.getPath());
+                if(label!=null) result.add(Names.ITEM+id,label.getAsString());
             }
             names=result;
             return names;
@@ -144,6 +167,7 @@ public final class SayItClient implements ClientModInitializer {
         if(!running){message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
         Names dict=names();
         if (dict==null) return 0;
+        if(!target.blocks()){message("아이템 모드에서는 음성을 사용하세요.");return 0;}
         String id=dict.text(input);
         if (id.isEmpty()) { message("지원하는 블록 이름을 정확히 입력해 주세요."); return 0; }
         send(id);

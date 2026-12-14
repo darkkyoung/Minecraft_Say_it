@@ -33,3 +33,17 @@ tasks.named('runClientGameTest') {
 }
 
 apply from: 'gradle/voice-runtime.gradle'
+
+// Share the original AI illustration with the launcher. Minecraft textures use PNG.
+def heroFile = layout.projectDirectory.file('launcher/Brand/gameplay-hero.jpg')
+def artFolder = layout.buildDirectory.dir('generated/sayitArt')
+def prepareArt = tasks.register('prepareSayItArt') {
+    inputs.file(heroFile)
+    outputs.dir(artFolder)
+    doLast {
+        def png = artFolder.get().file('assets/sayit/textures/gui/cavern.png').asFile
+        png.parentFile.mkdirs()
+        javax.imageio.ImageIO.write(javax.imageio.ImageIO.read(heroFile.asFile), 'png', png)
+    }
+}
+sourceSets.main.resources.srcDir(prepareArt)

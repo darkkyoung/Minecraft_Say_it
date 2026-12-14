@@ -6,12 +6,40 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /** Compact mic level meter above vanilla health and hunger; never uses chat or action bar. */
 final class VoiceHud {
     private final Microphone mic;
+    boolean running;
+    net.minecraft.client.KeyMapping toggle;
+
+    private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
+        boolean off=mic.mode()!=Microphone.Mode.LIVE;
+        int color=off?0xffb2b5bb:mic.paused()||!mic.ready()?0xffffbd60:0xff79ffcc;
+        g.fill(x,y,x+22,y+22,0xff111111);
+        g.fill(x+1,y+1,x+21,y+21,0xffdedede);
+        g.fill(x+1,y+1,x+20,y+20,0xff545454);
+        g.fill(x+3,y+3,x+20,y+20,0xff272930);
+        g.fill(x+9,y+4,x+13,y+12,color);
+        g.fill(x+8,y+5,x+14,y+11,color);
+        g.fill(x+6,y+9,x+7,y+14,color);
+        g.fill(x+15,y+9,x+16,y+14,color);
+        g.fill(x+7,y+13,x+15,y+15,color);
+        g.fill(x+10,y+15,x+12,y+18,color);
+        g.fill(x+8,y+17,x+14,y+18,color);
+        if(off) for(int i=0;i<12;i++){
+            g.fill(x+5+i,y+5+i,x+7+i,y+7+i,0xffff4949);
+            g.fill(x+16-i,y+5+i,x+18-i,y+7+i,0xffff4949);
+        }
+        String key=toggle.getTranslatedKeyMessage().getString();
+        int left=x+24-mc.font.width(key);
+        g.fill(left-2,y-4,x+26,y+7,0xff11151c);
+        g.text(mc.font,key,left,y-3,0xffffffff,true);
+    }
     VoiceHud(Microphone mic){this.mic=mic;}
     void render(GuiGraphicsExtractor g) {
         var mc=Minecraft.getInstance();
         if(mc.player==null||mc.level==null||mc.gui.hud.isHidden())return;
-        if(mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())return;
+
         int width=mc.getWindow().getGuiScaledWidth(), height=mc.getWindow().getGuiScaledHeight();
+        if(running) slot(g,mc,Math.min(width-28,width/2+122),height-23);
+        if(mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())return;
         int count=Math.min(48,Math.max(8,(width-24)/3));
         int barWidth=count*3+6, x=(width-barWidth)/2;
         // Extra room for multiple health rows, armor, mount and air HUD.
