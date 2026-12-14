@@ -168,16 +168,30 @@ class RulesTest {
         n.add("minecraft:diamond_ore","다이아몬드 광석");
         n.add("item/minecraft:diamond","다이아몬드");
         n.add("item/minecraft:command_block_minecart","명령 블록이 실린 광산 수레");
-        assertFalse(n.words().contains("블록"));
-        assertFalse(n.fragments().contains("아몬드"));
-        assertFalse(n.fragments().contains("블록이"));
+        assertTrue(n.words().contains("블록"));
+        assertTrue(n.fragments().contains("아몬드"));
+        assertTrue(n.voice(result(0.99,"아몬드"),Names.Sensitivity.HIGH).getFirst().ids().contains("minecraft:diamond_ore"));
         assertEquals(java.util.List.of("item/minecraft:command_block_minecart"),
             n.voice(result(0.99,"명령","블록이","실린","광산","수레")).getFirst().ids());
         for(String phrase:java.util.List.of("블록","블록이 있네","이 블록을","아몬드","아몬드가","아 몬드가","여기아몬드가있네"))
-            assertTrue(n.voice(result(0.99,phrase.split(" "))).isEmpty(),phrase);
-        assertEquals(n.voice(result(0.99,"철이","있네")),n.voice(result(0.99,"아","몬드가","철이","있네")));
+            assertTrue(n.voice(result(0.99,phrase.split(" ")),Names.Sensitivity.NORMAL).isEmpty(),phrase);
+        assertEquals(n.voice(result(0.99,"철이","있네"),Names.Sensitivity.NORMAL),n.voice(result(0.99,"아","몬드가","철이","있네"),Names.Sensitivity.NORMAL));
         assertEquals(java.util.List.of("minecraft:iron_block"),n.voice(result(0.99,"철","블록")).getFirst().ids());
         assertEquals(3,n.voice(result(0.99,"다이아몬드")).getFirst().ids().size());
+    }
+
+    @Test void sensitivityLevels(){
+        var n=dictionary();
+        n.add("minecraft:diamond_ore","다이아몬드 광석");
+        n.add("minecraft:diamond_block","다이아몬드 블록");
+        assertTrue(n.voice(result(0.99,"아몬드"),Names.Sensitivity.NORMAL).isEmpty());
+        assertTrue(n.voice(result(0.99,"아몬드"),Names.Sensitivity.LOW).isEmpty());
+        assertEquals(2,n.voice(result(0.99,"아몬드"),Names.Sensitivity.HIGH).getFirst().ids().size());
+        assertEquals(2,n.voice(result(0.99,"다이아몬드"),Names.Sensitivity.NORMAL).getFirst().ids().size());
+        assertTrue(n.voice(result(0.99,"다이아몬드"),Names.Sensitivity.LOW).isEmpty());
+        assertEquals(java.util.List.of("minecraft:diamond_ore"),n.voice(result(0.99,"다이아몬드 광석"),Names.Sensitivity.LOW).getFirst().ids());
+        assertEquals(java.util.List.of("minecraft:stone"),n.voice(result(0.99,"돌"),Names.Sensitivity.LOW).getFirst().ids());
+        assertEquals(3,n.voice(result(0.99,"돌"),Names.Sensitivity.NORMAL).getFirst().ids().size());
     }
 
     @Test void deepslateExceptionAlsoAppliesToCarriedOres() {

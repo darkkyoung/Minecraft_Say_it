@@ -1,1 +1,5 @@
-{"key.sayit.mic":"Say It! 마이크 켜기 / 끄기 (영구 삭제)","key.sayit.push":"Say It! 누르는 동안 인식"}
+{
+  "key.sayit.mic": "Say It! 마이크 켜기 / 끄기 (영구 삭제)",
+  "key.sayit.push": "Say It! 누르는 동안 인식",
+  "key.sayit.settings": "모드 설정"
+}

@@ -14,13 +14,18 @@ final class ChallengeScreen extends Screen {
     private final Consumer<String> send;
     private final Session draft=new Session();
     private final String toggle,push;
+    private final Consumer<Names.Sensitivity> sensitivityChange;
+    private Names.Sensitivity sensitivity;
     private int x,y,page;
-    ChallengeScreen(String state,Consumer<String> send,String toggle,String push){
+    ChallengeScreen(String state,Consumer<String> send,String toggle,String push,
+                    Names.Sensitivity sensitivity,Consumer<Names.Sensitivity> sensitivityChange){
         super(Component.literal("Say It!"));
         this.send=send;
         this.toggle=toggle;
         this.push=push;
-        if(state.startsWith("menu/")){
+        this.sensitivity=sensitivity;
+        this.sensitivityChange=sensitivityChange;
+        if(state.startsWith("menu/") || state.startsWith("settings/")){
             String[] a=state.split("/");
             draft.stage=Session.Stage.valueOf(a[1]);
             draft.size=Integer.parseInt(a[2]);
@@ -30,6 +35,9 @@ final class ChallengeScreen extends Screen {
             draft.protect=Boolean.parseBoolean(a[6]);
             if(a.length>7) draft.clearInventory=Boolean.parseBoolean(a[7]);
             page=switch(draft.stage){case WELCOME->0;case SETUP->2;case RUNNING->3;case COUNTDOWN->4;};
+            if(state.startsWith("settings/") && draft.stage!=Session.Stage.COUNTDOWN){
+                page=draft.running()?5:2;
+            }
         }
     }
     @Override public boolean isPauseScreen(){return false;}
@@ -42,6 +50,7 @@ final class ChallengeScreen extends Screen {
         return switch(draft.target){case BLOCKS->"블록"; case ITEMS->"아이템"; case BOTH->"블록 + 아이템";};
     }
     private void confirm(){
+        sensitivityChange.accept(sensitivity);
         send.accept("setup");
         send.accept(""+draft.size);
         send.accept(draft.target.name().toLowerCase(java.util.Locale.ROOT));
@@ -51,6 +60,12 @@ final class ChallengeScreen extends Screen {
         send.accept(draft.clearInventory?"clear-on":"clear-off");
         send.accept("confirm");
         onClose();
+    }
+    private void sensitivityButtons(int top,int left,int step,int width){
+        for(var level:Names.Sensitivity.values())
+            button(left+step*level.ordinal(),top,width,(sensitivity==level?"§a● ":"")+level.label,()->{
+                sensitivity=level;show(page);
+            });
     }
     @Override protected void init(){
         x=(width-284)/2;
@@ -64,25 +79,30 @@ final class ChallengeScreen extends Screen {
         } else if(page==2){
             for(var t:Session.Target.values()){
                 String name=switch(t){case BLOCKS->"블록";case ITEMS->"아이템";case BOTH->"블록+아이템";};
-                button(12+88*t.ordinal(),54,84,(draft.target==t?"§a● ":"")+name,()->{draft.target=t;show(2);});
+                button(12+88*t.ordinal(),44,84,(draft.target==t?"§a● ":"")+name,()->{draft.target=t;show(2);});
             }
-            button(100,77,172,draft.target.blocks()?draft.size+" × "+draft.size+" × "+draft.size:"소지품 전체",()->{
+            button(100,66,172,draft.target.blocks()?draft.size+" × "+draft.size+" × "+draft.size:"소지품 전체",()->{
                 if(draft.target.blocks()){draft.size=draft.size%64+16;show(2);}
             });
-            button(100,100,172,draft.hold?push+" 누르는 동안":"상시 인식",()->{draft.hold=!draft.hold;show(2);});
+            button(100,88,172,draft.hold?push+" 누르는 동안":"상시 인식",()->{draft.hold=!draft.hold;show(2);});
             if(draft.target.blocks()){
-                button(208,123,64,draft.drops?"§aON":"§bOFF",()->{draft.drops=!draft.drops;show(2);});
-                button(208,151,64,draft.protect?"§aON":"§6OFF",()->{draft.protect=!draft.protect;show(2);});
+                button(208,144,64,draft.drops?"§aON":"§bOFF",()->{draft.drops=!draft.drops;show(2);});
+                button(208,166,64,draft.protect?"§aON":"§6OFF",()->{draft.protect=!draft.protect;show(2);});
             }
-            button(208,179,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
-            button(12,211,78,"이전",()->show(1));
-            button(94,211,178,"§a§l게임 시작 (3초)",this::confirm);
+            button(208,188,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
+            sensitivityButtons(110,100,58,56);
+            button(12,215,78,"이전",()->show(1));
+            button(94,215,178,"§a§l게임 시작 (3초)",this::confirm);
+        } else if(page==5){
+            sensitivityButtons(66,12,88,84);
+            button(12,151,78,"취소",this::onClose);
+            button(94,151,178,"§a적용",()->{sensitivityChange.accept(sensitivity);onClose();});
         } else {
             button(16,161,252,"계속하기",this::onClose);
             button(16,184,252,page==3?"게임 종료":"시작 취소",()->{send.accept(page==3?"stop":"cancel");onClose();});
         }
     }
-    private int panelHeight(){return page==2?240:214;}
+    private int panelHeight(){return page==2?240:page==5?180:214;}
     // In-game pixel illustration: the same ore disappears from the stone wall after speech.
     private void example(GuiGraphicsExtractor g){
         int top=y+47;
@@ -116,12 +136,13 @@ final class ChallengeScreen extends Screen {
         for(int i=6;i>0;i-=2) g.fill(x-i,y-i+2,x+284+i,y+panelHeight()+2+i,0x33000000);
         g.fill(x,y,x+284,y+panelHeight(),PANEL);
         if(page!=1){
-            int h=page==2?48:120;
+            int h=page==2?40:page==5?48:120;
             int w=Math.max(284,h*3);
             g.blit(GuiPipeline.TEXTURED,ART,x,y,(w-284)*0.8f,(w/3-h)*0.43f,284,h,w,w/3);
             g.fillGradient(x,y+h/4,x+284,y+h,0x00101c24,PANEL);
         }
         line(g,14,"§lSAY IT!",MINT);
+        if(page==5) line(g,30,"모드 설정",WHITE);
         if(page<3) line(g,30,"0"+(page+1)+"  /  03     "+new String[]{"챌린지","모드 소개","모드 설정"}[page],WHITE);
         if(page==0){
             line(g,114,"§l말하는 순간, 사라집니다.",WHITE);
@@ -133,16 +154,23 @@ final class ChallengeScreen extends Screen {
             line(g,139,"§l목표: 엔더 드래곤 처치",MINT);
             line(g,165,"삭제는 영구적입니다. 새 월드를 권장해요.",0xffffbe84);
         } else if(page==2){
-            line(g,82,"삭제 범위",WHITE);
-            line(g,105,"마이크",WHITE);
+            line(g,71,"삭제 범위",WHITE);
+            line(g,93,"마이크",WHITE);
             if(draft.target.blocks()){
-                line(g,123,"블록 아이템 드롭",WHITE);
-                line(g,134,"음성 삭제 시 전리품 "+(draft.drops?"생성":"없음"),MINT);
-                line(g,151,"특수 블록 보호",WHITE);
-                line(g,162,draft.protect?"상자·화로 등 보호":"상자·화로도 삭제 가능",0xffffbe84);
-            }else line(g,128,"개인 인벤토리와 장비를 대상으로 합니다.",MINT);
-            line(g,179,"시작 시 인벤토리 초기화",WHITE);
-            line(g,190,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
+                line(g,143,"블록 아이템 드롭",WHITE);
+                line(g,153,"음성 삭제 시 전리품 "+(draft.drops?"생성":"없음"),MINT);
+                line(g,165,"특수 블록 보호",WHITE);
+                line(g,175,draft.protect?"상자·화로 등 보호":"상자·화로도 삭제 가능",0xffffbe84);
+            }else line(g,153,"개인 인벤토리와 장비를 대상으로 합니다.",MINT);
+            line(g,187,"시작 시 인벤토리 초기화",WHITE);
+            line(g,197,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
+            line(g,115,"음성 인식 정도",WHITE);
+            line(g,132,sensitivity.detail,MINT);
+        } else if(page==5){
+            line(g,51,"음성 인식 정도",WHITE);
+            line(g,92,sensitivity.detail,MINT);
+            line(g,111,"적용 후 즉시 반영됩니다. 모델 재로딩 없음.",WHITE);
+            line(g,129,"다른 게임 규칙은 새 챌린지에서 변경하세요.",WHITE);
         } else {
             line(g,112,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
             line(g,130,"삭제 대상: "+target(),WHITE);
