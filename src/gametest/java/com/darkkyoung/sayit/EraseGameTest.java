@@ -10,11 +10,13 @@ public class EraseGameTest {
     public void actualLevel(GameTestHelper h) {
         var w=h.getLevel();
         var center=h.absolutePos(new BlockPos(7,60,7));
-        var first=new BlockPos(center.getX()-24,w.getMinY(),center.getZ()-24);
-        var last=new BlockPos(center.getX()+23,w.getMaxY(),center.getZ()+23);
+        var first=new BlockPos(center.getX()-24,center.getY()-24,center.getZ()-24);
+        var last=new BlockPos(center.getX()+23,center.getY()+23,center.getZ()+23);
         var outside=center.offset(24,0,0);
         var before=center.offset(-25,0,0);
-        for (var at:new BlockPos[]{first,last,outside,before,center}) {
+        var high=center.offset(0,24,0);
+        var low=center.offset(0,-25,0);
+        for (var at:new BlockPos[]{first,last,outside,before,center,high,low}) {
             w.getChunkAt(at);
             w.setBlock(at,Blocks.DIAMOND_BLOCK.defaultBlockState(),2);
         }
@@ -30,6 +32,7 @@ public class EraseGameTest {
                     && w.getBlockState(center).isAir(),"both inclusive edges and center");
             h.assertTrue(w.getBlockState(outside).getBlock()==Blocks.DIAMOND_BLOCK
                     && w.getBlockState(before).getBlock()==Blocks.DIAMOND_BLOCK
+                    && w.getBlockState(high).is(Blocks.DIAMOND_BLOCK) && w.getBlockState(low).is(Blocks.DIAMOND_BLOCK)
                     && w.getBlockState(center.above()).getBlock()==Blocks.COBBLESTONE,"non-targets unchanged");
         });
     }

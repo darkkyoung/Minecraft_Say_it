@@ -10,7 +10,7 @@ final class VoiceHud {
     net.minecraft.client.KeyMapping toggle;
 
     private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
-        boolean off=mic.mode()!=Microphone.Mode.LIVE;
+        boolean off=mic.mode()!=Microphone.Mode.LIVE || mic.muted();
         int color=off?0xffb2b5bb:mic.paused()||!mic.ready()?0xffffbd60:0xff79ffcc;
         g.fill(x,y,x+22,y+22,0xff111111);
         g.fill(x+1,y+1,x+21,y+21,0xffdedede);
@@ -39,7 +39,7 @@ final class VoiceHud {
 
         int width=mc.getWindow().getGuiScaledWidth(), height=mc.getWindow().getGuiScaledHeight();
         if(running) slot(g,mc,Math.min(width-28,width/2+122),height-23);
-        if(mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())return;
+        if(mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty()))return;
         int count=Math.min(48,Math.max(8,(width-24)/3));
         int barWidth=count*3+6, x=(width-barWidth)/2;
         // Extra room for multiple health rows, armor, mount and air HUD.

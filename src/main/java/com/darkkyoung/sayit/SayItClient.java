@@ -89,7 +89,10 @@ public final class SayItClient implements ClientModInitializer {
             }
             mic.pause(pause || (hold && mic.mode()==Microphone.Mode.LIVE && !held));
             while (toggle.consumeClick()) {
-                if (!pause) change(mic.mode()==Microphone.Mode.OFF ? Microphone.Mode.LIVE : Microphone.Mode.OFF);
+                if (!pause) {
+                    if(mic.mode()==Microphone.Mode.LIVE) mic.mute(!mic.muted());
+                    else change(mic.mode()==Microphone.Mode.OFF ? Microphone.Mode.LIVE : Microphone.Mode.OFF);
+                }
             }
 
         });
@@ -151,11 +154,15 @@ public final class SayItClient implements ClientModInitializer {
         } catch (IOException | RuntimeException e) { message("블록 사전 로드 실패 "+e.getMessage()); return null; }
     }
     private int change(Microphone.Mode mode) {
-        if (mode==Microphone.Mode.OFF) { mic.stop(); return 1; }
+        if (mode==Microphone.Mode.OFF) {
+            if(mic.mode()==Microphone.Mode.LIVE) mic.mute(true); else mic.stop();
+            return 1;
+        }
         if (mode==Microphone.Mode.LIVE) {
             if (!running) {message("먼저 /sayit 에서 게임을 시작하세요.");return 0;}
             if (!ClientPlayNetworking.canSend(VoiceRequest.TYPE)) {message("서버의 Say It! 모드를 업데이트하세요.");return 0;}
         }
+        if(mode==Microphone.Mode.LIVE && mic.mode()==Microphone.Mode.LIVE){mic.mute(false);return 1;}
         Names dict=names();
         if (dict==null) return 0;
         mic.start(mode,voiceConfig(),dict,wantAssist,

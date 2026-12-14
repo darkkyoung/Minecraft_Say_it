@@ -168,12 +168,14 @@ public final class SayIt implements ModInitializer {
             if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");continue;}
             if(s.tick()){
                 p.closeContainer();
+                if(s.clearInventory){
                 p.getInventory().clearContent();
                 for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND))
                     p.setItemSlot(slot,ItemStack.EMPTY);
                 p.containerMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
+                }
                 p.setGameMode(GameType.SURVIVAL);
                 state(p,(s.hold?"running-hold":"running-always")+"/"+s.target);
                 title(p,"§a§l시작!");
@@ -224,7 +226,7 @@ public final class SayIt implements ModInitializer {
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         switch(key){
-            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect);
+            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
             case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");}}
             case "confirm" -> {if(s.confirm()){

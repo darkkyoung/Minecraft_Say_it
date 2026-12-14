@@ -29,8 +29,16 @@ class SessionTest {
    assertEquals(3,n.voice("{\"text\":\"철이 있네\"}").getFirst().ids().size());
    assertEquals(java.util.List.of("item/minecraft:iron_sword"),n.voice("{\"text\":\"철 검\"}").getFirst().ids());
  }
+ @Test void optionalInventory(){
+   var s=new Session(); assertTrue(s.clearInventory); assertFalse(s.change("clear-off"));
+   s.stage=Session.Stage.SETUP;
+   assertTrue(s.change("clear-off")); assertFalse(s.clearInventory);
+   assertTrue(s.change("clear-on")); assertTrue(s.clearInventory);
+   assertTrue(s.change("clear-off")); assertTrue(s.confirm());
+   assertFalse(s.change("clear-on")); assertFalse(s.clearInventory);
+ }
  @Test void sizes(){
    for(int size:new int[]{16,32,48,64})
-     assertEquals(size*size*384,Cube.split(-17,80,-9,-64,319,size).stream().mapToInt(Cube.Part::volume).sum());
+     assertEquals(size*size*size,Cube.split(-17,80,-9,-64,319,size).stream().mapToInt(Cube.Part::volume).sum());
  }
 }

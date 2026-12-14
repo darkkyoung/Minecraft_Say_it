@@ -4,7 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 
-/** Horizontal footprint, full dimension build height; split at section boundaries. */
+/** Player-centered cube, clipped to dimension build height; split at section boundaries. */
 final class Cube {
     record Part(int x0,int y0,int z0,int x1,int y1,int z1) {
         long distanceSquared(int x,int y,int z) {
@@ -26,8 +26,8 @@ final class Cube {
         if(size!=16 && size!=32 && size!=48 && size!=64) throw new IllegalArgumentException("size");
         int half=size/2;
         var result = new ArrayList<Part>();
-        int endY = top+1;
-        for (int j=bottom;j<endY;j=next(j))
+        int endY = Math.min(top+1,y+half);
+        for (int j=Math.max(bottom,y-half);j<endY;j=next(j))
             for (int k=z-half;k<z+half;k=next(k))
                 for (int i=x-half;i<x+half;i=next(i))
                     result.add(new Part(i,j,k, Math.min(next(i),x+half),Math.min(next(j),endY),Math.min(next(k),z+half)));
