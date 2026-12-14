@@ -22,6 +22,18 @@ public class SayItClientTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
+            context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
+                context.runOnClient(mc->{
+                    var screen=mc.gui.screen();
+                    var button=screen.children().stream()
+                        .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
+                        .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+                    button.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+                });
+                context.waitTicks(2);
+            }
+            context.runOnClient(mc->mc.gui.screen().onClose());
             context.runOnClient(mc->{
                 var names=new SayItClient().names();
                 if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
@@ -280,6 +292,58 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("흑 incorrectly erased 흑요석");
                 if(!chat.equals(List.of("Say It! 흙 삭제됨"))) throw new AssertionError("Soil alias chat "+chat);
             });
+            // Use a player-loaded chunk and query after the entity tracker has ticked.
+            var support=at.get().offset(0,5,0);
+            var area=new net.minecraft.world.phys.AABB(support.above()).inflate(3);
+            for(boolean silent:new boolean[]{true,false}){
+                world.getServer().runOnServer(server->{
+                    var w=server.getPlayerList().getPlayers().getFirst().level();
+                    w.setBlock(support.below(),Blocks.STONE.defaultBlockState(),2);
+                    w.setBlock(support,Blocks.STONE.defaultBlockState(),2);
+                    w.setBlock(support.above(),Blocks.TORCH.defaultBlockState(),2);
+                    DropScope.replace(w,support,Blocks.AIR.defaultBlockState(),silent);
+                    if(!w.getBlockState(support.above()).isAir() || DropScope.active())
+                        throw new AssertionError("Support update failed");
+                });
+                context.waitTicks(3);
+                world.getServer().runOnServer(server->{
+                    var w=server.getPlayerList().getPlayers().getFirst().level();
+                    int drops=w.getEntities((net.minecraft.world.entity.Entity)null,area,
+                        e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().getItem()==Items.TORCH).size();
+                    System.out.println("SayIt torch cascade silent="+silent+" drops="+drops);
+                    if(silent?drops!=0:drops<1) throw new AssertionError("Unexpected torch cascade count "+drops+" silent="+silent);
+                });
+            }
+            for(String mode:List.of("items","both")){
+                context.runOnClient(mc->{
+                    for(String key:List.of("stop","setup",mode,"confirm"))
+                        ClientPlayNetworking.send(new Request("!"+key));
+                });
+                context.waitTicks(75);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,12));
+                    p.getInventory().setItem(1,new ItemStack(Items.DIAMOND,3));
+                    p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+                    p.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.IRON_SWORD));
+                    p.level().setBlock(at.get(),Blocks.IRON_ORE.defaultBlockState(),3);
+                });
+                context.waitFor(mc->mc.player.getInventory().getItem(0).getCount()==12 && mc.level.getBlockState(at.get()).is(Blocks.IRON_ORE));
+                context.runOnClient(mc->{
+                    chat.clear();
+                    var dict=new SayItClient().names(mode.equals("both")?Session.Target.BOTH:Session.Target.ITEMS);
+                    var selection=dict.voice(RulesForClient.result("철이 있네"));
+                    for(var request:VoiceRequest.batches(selection)) ClientPlayNetworking.send(request);
+                    if(mode.equals("items")) ClientPlayNetworking.send(new Request("minecraft:iron_ore"));
+                });
+                context.waitFor(mc->!chat.isEmpty() && mc.player.getInventory().getItem(0).isEmpty());
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    if(!p.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !p.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()
+                        || p.getInventory().getItem(1).getCount()!=3 || p.level().getBlockState(at.get()).isAir()!=mode.equals("both")
+                        || !chat.equals(List.of("Say It! 철 삭제됨"))) throw new AssertionError("Target mode "+mode+" "+chat);
+                });
+            }
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }

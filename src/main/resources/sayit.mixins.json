@@ -1,0 +1,6 @@
+{
+  "required": true,
+  "package": "com.darkkyoung.sayit.mixin",
+  "mixins": ["CascadeDrops"],
+  "injectors": {"defaultRequire": 1}
+}

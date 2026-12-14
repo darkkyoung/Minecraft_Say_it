@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 
 /** Resolve exact typed names separately from bounded Korean voice keyword matches. */
 final class Names {
+    static final String ITEM="item/";
     private static final Set<String> FAMILIES=Set.of(
         "철","금","구리","석탄","레드스톤","청금석","에메랄드","다이아몬드","광석",
         "돌","흙","나무","참나무","가문비나무","자작나무","정글나무","아카시아나무",
@@ -40,7 +41,7 @@ final class Names {
         String key=clean(label);
         namesById.put(id,key);
         if (!key.isEmpty()) {
-            byName.merge(key,id,(a,b)->a.equals(b)?a:"");
+            if(!id.startsWith(ITEM)) byName.merge(key,id,(a,b)->a.equals(b)?a:"");
             labels.putIfAbsent(key,SPACES.matcher(label.strip()).replaceAll(" "));
         }
         keywords=null;
@@ -80,6 +81,7 @@ final class Names {
             }
         }
         spoken.addAll(FAMILIES);
+        if(namesById.keySet().stream().anyMatch(id->id.startsWith(ITEM))) spoken.add("검");
         // Known standalone one-syllable labels and aliases also select all names containing them.
         for(String key:spoken) {
             var ids=targets.computeIfAbsent(key,k->new TreeSet<>());
@@ -162,6 +164,7 @@ final class Names {
 
     // Common spoken names that need not occur verbatim in localized block names.
     private static boolean registryFamily(String key,String id) {
+        if(id.startsWith(ITEM)) id=id.substring(ITEM.length());
         if (!id.startsWith("minecraft:")) return false;
         String path=id.substring("minecraft:".length());
         return switch(key) {
