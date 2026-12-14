@@ -15,7 +15,10 @@ abstract class CascadeDrops {
     }
 
     // Skip loot calculation before stacks and item entities are created.
-    @Inject(method="dropResources", at=@At("HEAD"), cancellable=true)
+    @Inject(method="dropResources(Lnet/minecraft/world/level/block/state/BlockState;"
+            +"Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;"
+            +"Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/Entity;"
+            +"Lnet/minecraft/world/item/ItemStack;)V", at=@At("HEAD"), cancellable=true)
     private static void sayit$skipCascade(CallbackInfo ci){
         if(DropScope.active()) ci.cancel();
     }
