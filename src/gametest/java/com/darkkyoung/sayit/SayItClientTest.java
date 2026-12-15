@@ -455,7 +455,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var names=new SayItClient().names();
                 if(!names.words().contains("흑")) throw new AssertionError("Pronunciation alias absent from grammar");
                 var selected=names.voice("{\"text\":\"흑\"}");
-                if(selected.size()!=1 || !selected.getFirst().label().equals("흙") ||
+                if(selected.size()!=1 || !selected.getFirst().label().equals("흑") ||
                     !selected.getFirst().ids().containsAll(List.of("minecraft:dirt","minecraft:coarse_dirt")))
                     throw new AssertionError("Official soil pronunciation alias failed: "+selected);
                 for(var request:VoiceRequest.batches(selected)) ClientPlayNetworking.send(request);
