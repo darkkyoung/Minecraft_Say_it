@@ -65,6 +65,7 @@ public class SayItClientTest implements FabricClientGameTest {
             var loaded=new HudOptions();loaded.load();return loaded.placement.clone();
         });
         boolean originalGuide=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).guideEnabled());
+        boolean originalDate=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).infoVisible(0));
         for(int i=0;i<HudOptions.TARGETS;i++){
             final int target=i;
             var before=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
@@ -89,15 +90,17 @@ public class SayItClientTest implements FabricClientGameTest {
         context.takeScreenshot("sayit-editor-after-drag");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
         context.takeScreenshot("sayit-ingame-settings-popup");
-        pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
+        pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.runOnClient(c->{
             var screen=(HudEditorScreen)c.gui.screen();
-            if(screen.guideEnabled()==originalGuide)throw new AssertionError("Guide toggle was not applied to draft");
+            if(screen.guideEnabled()==originalGuide || screen.infoVisible(0)==originalDate)
+                throw new AssertionError("Display toggles were not applied to draft");
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<persistedBefore.length;i++)if(!persistedBefore[i].equals(loaded.placement[i]))
                 throw new AssertionError("Opening display settings saved uncommitted position: "+HudOptions.NAMES[i]);
-            if(loaded.guide!=originalGuide)throw new AssertionError("Opening display settings saved uncommitted guide choice");
+            if(loaded.guide!=originalGuide || loaded.visible[0]!=originalDate)
+                throw new AssertionError("Opening display settings saved uncommitted display choices");
         });
         context.clickScreenButton("저장");context.waitFor(c->c.gui.screen()==null);
         context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
@@ -108,12 +111,12 @@ public class SayItClientTest implements FabricClientGameTest {
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(loaded.placement[i]))
                 throw new AssertionError("HUD placement did not survive file reload: "+HudOptions.NAMES[i]);
-            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide)
+            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Saved guide setting did not persist");
         });
         context.clickScreenButton("기본값");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
-        pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
+        pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
         context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
@@ -122,7 +125,7 @@ public class SayItClientTest implements FabricClientGameTest {
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
                 throw new AssertionError("Cancel changed "+HudOptions.NAMES[i]);
             var loaded=new HudOptions();loaded.load();
-            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide)
+            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Cancel changed guide setting");
         });
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);

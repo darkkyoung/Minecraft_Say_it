@@ -56,6 +56,7 @@ final class HudEditorScreen extends Screen {
     HudPlacement.Box box(int i){return options.box(i,width,height,targetWidth(i),targetHeight(i));}
     int selectedTarget(){return selected;}
     boolean guideEnabled(){return options.guide;}
+    boolean infoVisible(int i){return options.visible[i];}
     HudPlacement placement(int i){return options.placement[i];}
     private HudPlacement current(){
         var b=box(selected);return options.placement[selected].at(b.x(),b.y(),width,height,targetWidth(selected),targetHeight(selected));
