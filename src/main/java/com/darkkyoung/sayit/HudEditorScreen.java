@@ -6,41 +6,80 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-/** Floating control panel, snapping, dragging and resizing based on Bounty Hunter's HUD editor. */
+/** Edit individual HUD elements directly, with a movable control panel. */
 final class HudEditorScreen extends Screen {
-    private static final int RW=166,RH=100,CH=18,HANDLE=10;
-    private final Screen parent;private final HudOptions options;private final InfoHud hud;
+    private static final int RW=166,RH=100,CH=18,HANDLE=6;
+    private final Screen parent;
+    private final HudOptions options;
+    private final InfoHud hud;
+    private final VoiceHud voice;
     private final HudPlacement[] original;
+    private final boolean[] originalLegacy;
     private final HudPlacement originalRemote;
     private HudPlacement remote;
-    private int rx,ry,selected;private boolean collapsed,moving,resizing,snapping=true,saveError,saved;
-    private double px,py;private int startX,startY;private HudPlacement.Box grabbed;
-    HudEditorScreen(Screen parent,HudOptions options,InfoHud hud){super(Component.literal("UI 편집"));this.parent=parent;this.options=options;this.hud=hud;this.original=options.placement.clone();this.remote=options.remote;this.originalRemote=remote;}
+    private int rx,ry,selected;
+    private boolean collapsed,moving,resizing,snapping=true,saveError,saved;
+    private double px,py;
+    private int startX,startY;
+    private HudPlacement.Box grabbed;
+    HudEditorScreen(Screen parent,HudOptions options,InfoHud hud,VoiceHud voice){
+        super(Component.literal("UI 편집"));this.parent=parent;this.options=options;this.hud=hud;this.voice=voice;
+        original=options.placement.clone();originalLegacy=options.legacy.clone();remote=options.remote;originalRemote=remote;
+    }
     @Override public boolean isPauseScreen(){return false;}
     private int rh(){return collapsed?CH:RH;}
     private void locate(){var box=remote.box(width,height,RW,rh());rx=box.x();ry=box.y();}
-    private void button(String label,int x,int y,int w,Runnable action){addRenderableWidget(Button.builder(Component.literal(label),b->action.run()).bounds(rx+x,ry+y,w,16).build());}
-    @Override protected void init(){locate();
+    private void button(String label,int x,int y,int w,Runnable action){
+        addRenderableWidget(Button.builder(Component.literal(label),b->action.run()).bounds(rx+x,ry+y,w,16).build());
+    }
+    @Override protected void init(){
+        locate();
         button(collapsed?"펼치기":"접기",119,2,43,()->{collapsed=!collapsed;rebuildWidgets();});if(collapsed)return;
-        button("대상: "+HudOptions.NAMES[selected],5,21,156,()->{selected=(selected+1)%4;rebuildWidgets();});
-        for(int i=0;i<3;i++){final double n=i/2.0;button(new String[]{"←","↔","→"}[i],5+i*26,40,24,()->align(true,n));button(new String[]{"↑","↕","↓"}[i],83+i*26,40,24,()->align(false,n));}
-        button("기본값",5,59,42,()->options.placement[selected]=HudOptions.DEFAULT[selected]);
+        button("대상: "+HudOptions.NAMES[selected],5,21,156,()->{selected=(selected+1)%HudOptions.TARGETS;rebuildWidgets();});
+        for(int i=0;i<3;i++){
+            final double n=i/2.0;
+            button(new String[]{"←","↔","→"}[i],5+i*26,40,24,()->align(true,n));
+            button(new String[]{"↑","↕","↓"}[i],83+i*26,40,24,()->align(false,n));
+        }
+        button("기본값",5,59,42,()->options.setPlacement(selected,HudOptions.DEFAULT[selected]));
         button("−",49,59,17,()->resize(-0.05));button("+",99,59,17,()->resize(0.05));
         button(snapping?"스냅":"자유",118,59,43,()->{snapping=!snapping;rebuildWidgets();});
-        button("취소",5,79,46,()->{System.arraycopy(original,0,options.placement,0,4);options.remote=originalRemote;onClose();});
+        button("취소",5,79,46,this::onClose);
         button("저장",114,79,47,()->{options.remote=remote;if(options.save()){saved=true;onClose();}else saveError=true;});
     }
-    private HudPlacement.Box box(int i){return options.box(i,width,height);}
-    private void align(boolean horizontal,double value){var p=options.placement[selected];options.placement[selected]=new HudPlacement(horizontal?value:p.horizontal(),horizontal?p.vertical():value,p.scale(),true);}
-    private void resize(double delta){var p=options.placement[selected];var b=box(selected);options.placement[selected]=new HudPlacement(0,0,p.scale()+delta,true).at(b.x(),b.y(),width,height,HudOptions.ITEM_W,HudOptions.ITEM_H);}
+    private int targetWidth(int i){
+        return i<HudOptions.INFO_COUNT?hud.targetWidth(minecraft,i):i==HudOptions.METER?HudOptions.METER_W:HudOptions.ICON_W;
+    }
+    private int targetHeight(int i){return i<HudOptions.INFO_COUNT?HudOptions.ITEM_H:i==HudOptions.METER?HudOptions.METER_H:HudOptions.ICON_H;}
+    HudPlacement.Box box(int i){return options.box(i,width,height,targetWidth(i),targetHeight(i));}
+    int selectedTarget(){return selected;}
+    HudPlacement placement(int i){return options.placement[i];}
+    private HudPlacement current(){
+        var b=box(selected);return options.placement[selected].at(b.x(),b.y(),width,height,targetWidth(selected),targetHeight(selected));
+    }
+    private void align(boolean horizontal,double value){
+        var p=current();options.setPlacement(selected,new HudPlacement(horizontal?value:p.horizontal(),horizontal?p.vertical():value,p.scale(),true));
+    }
+    private void resize(double delta){
+        var p=options.placement[selected];var b=box(selected);
+        options.setPlacement(selected,new HudPlacement(0,0,p.scale()+delta,true).at(b.x(),b.y(),width,height,targetWidth(selected),targetHeight(selected)));
+    }
     @Override public void extractBackground(GuiGraphicsExtractor g){g.fill(0,0,width,height,0x44000000);}
     @Override public void extractRenderState(GuiGraphicsExtractor g){
         if(snapping){g.fill(width/2,7,width/2+1,height-1,0x9979f1d0);g.fill(7,height/2,width-7,height/2+1,0x9979f1d0);}
-        for(int i=0;i<4;i++)hud.draw(g,minecraft,i,box(i),true);
-        var b=box(selected);g.fill(b.x()-1,b.y()-1,b.right()+1,b.y(),0xff79f1d0);g.fill(b.right()-HANDLE,b.bottom()-HANDLE,b.right(),b.bottom(),0xff79f1d0);
-        g.nextStratum();g.fill(rx,ry,rx+RW,ry+rh(),0xff79f1d0);g.fill(rx+1,ry+1,rx+RW-1,ry+rh()-1,0xf0101c24);
-        g.text(font,"UI 편집 리모컨",rx+5,ry+5,0xff79f1d0,true);
-        if(!collapsed){g.text(font,Math.round(b.scale()*100)+"%",rx+69,ry+63,0xffffffff,true);g.text(font,saveError?"저장 실패":"Alt 자유 이동",rx+55,ry+83,0xff79f1d0,false);}
+        for(int i=0;i<HudOptions.TARGETS;i++){
+            if(i<HudOptions.INFO_COUNT)hud.draw(g,minecraft,i,box(i),true);
+            else voice.drawTarget(g,minecraft,i,box(i),true);
+        }
+        var b=box(selected);int color=0xff79f1d0;
+        g.fill(b.x()-1,b.y()-1,b.right()+1,b.y(),color);
+        g.fill(b.x()-1,b.bottom(),b.right()+1,b.bottom()+1,color);
+        g.fill(b.x()-1,b.y(),b.x(),b.bottom(),color);
+        g.fill(b.right(),b.y(),b.right()+1,b.bottom(),color);
+        g.fill(b.right()-HANDLE,b.bottom()-HANDLE,b.right(),b.bottom(),color);
+        g.nextStratum();g.fill(rx,ry,rx+RW,ry+rh(),color);g.fill(rx+1,ry+1,rx+RW-1,ry+rh()-1,0xf0101c24);
+        g.text(font,"UI 편집 리모컨",rx+5,ry+5,color,true);
+        if(!collapsed){g.text(font,Math.round(b.scale()*100)+"%",rx+69,ry+63,0xffffffff,true);g.text(font,saveError?"저장 실패":"Alt 자유 이동",rx+55,ry+83,color,false);}
         super.extractRenderState(g);
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick){
@@ -49,9 +88,16 @@ final class HudEditorScreen extends Screen {
                 if(super.mouseClicked(e,doubleClick))return true;
                 if(e.y()<ry+18){moving=true;startX=rx;startY=ry;px=e.x();py=e.y();}return true;
             }
-            if(!box(selected).contains(e.x(),e.y()))for(int i=0;i<4;i++)if(box(i).contains(e.x(),e.y())){selected=i;rebuildWidgets();break;}
-            var b=box(selected);if(b.contains(e.x(),e.y())){grabbed=b;px=e.x();py=e.y();resizing=e.x()>=b.right()-HANDLE&&e.y()>=b.bottom()-HANDLE;return true;}
-        }return super.mouseClicked(e,doubleClick);
+            if(!box(selected).contains(e.x(),e.y()))for(int i=0;i<HudOptions.TARGETS;i++){
+                if(box(i).contains(e.x(),e.y())){selected=i;rebuildWidgets();break;}
+            }
+            var b=box(selected);
+            if(b.contains(e.x(),e.y())){
+                grabbed=b;px=e.x();py=e.y();
+                resizing=e.x()>=b.right()-HANDLE&&e.y()>=b.bottom()-HANDLE;return true;
+            }
+        }
+        return super.mouseClicked(e,doubleClick);
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy){
         if(moving&&e.isLeftMouse()){
@@ -59,12 +105,16 @@ final class HudEditorScreen extends Screen {
             for(var child:children())if(child instanceof Button b){b.setX(b.getX()+rx-oldX);b.setY(b.getY()+ry-oldY);}return true;
         }
         if(grabbed==null||!e.isLeftMouse())return super.mouseDragged(e,dx,dy);
-        double x=e.x()-px,y=e.y()-py;
-        if(resizing){double change=(x*HudOptions.ITEM_W+y*HudOptions.ITEM_H)/(HudOptions.ITEM_W*HudOptions.ITEM_W+HudOptions.ITEM_H*HudOptions.ITEM_H);
-            options.placement[selected]=new HudPlacement(0,0,grabbed.scale()+change,true).at(grabbed.x(),grabbed.y(),width,height,HudOptions.ITEM_W,HudOptions.ITEM_H);
-        }else{var p=options.placement[selected];options.placement[selected]=snapping&&!e.hasAltDown()?p.snappedAt(grabbed.x()+x,grabbed.y()+y,width,height,HudOptions.ITEM_W,HudOptions.ITEM_H):p.at(grabbed.x()+x,grabbed.y()+y,width,height,HudOptions.ITEM_W,HudOptions.ITEM_H);}
+        double x=e.x()-px,y=e.y()-py;int tw=targetWidth(selected),th=targetHeight(selected);
+        if(resizing){
+            double change=(x*tw+y*th)/(tw*tw+th*th);
+            options.setPlacement(selected,new HudPlacement(0,0,grabbed.scale()+change,true).at(grabbed.x(),grabbed.y(),width,height,tw,th));
+        }else{
+            var p=options.placement[selected];
+            options.setPlacement(selected,snapping&&!e.hasAltDown()?p.snappedAt(grabbed.x()+x,grabbed.y()+y,width,height,tw,th):p.at(grabbed.x()+x,grabbed.y()+y,width,height,tw,th));
+        }
         return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent e){if(e.isLeftMouse()&&(moving||grabbed!=null)){moving=false;grabbed=null;return true;}return super.mouseReleased(e);}
-    @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,4);options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
+    @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,original.length);System.arraycopy(originalLegacy,0,options.legacy,0,originalLegacy.length);options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
 }

@@ -23,6 +23,7 @@ final class InfoHud {
                 var id=key.get().identifier();yield "생물군계  "+Component.translatable("biome."+id.getNamespace()+"."+id.getPath()).getString();}
         };
     }
+    int targetWidth(Minecraft mc,int i){return Math.max(24,Math.min(HudOptions.ITEM_W,mc.font.width(value(mc,i,true))+8));}
     void draw(GuiGraphicsExtractor g, Minecraft mc,int i,HudPlacement.Box box,boolean preview){
         var pose=g.pose();pose.pushMatrix();
         try{pose.translate(box.x(),box.y());pose.scale(box.scale());
@@ -35,6 +36,7 @@ final class InfoHud {
         var mc=Minecraft.getInstance();if(!running||mc.player==null||mc.level==null||mc.gui.hud.isHidden())return;
         if(mc.gui.screen() instanceof HudEditorScreen)return;
         int w=mc.getWindow().getGuiScaledWidth(),h=mc.getWindow().getGuiScaledHeight();
-        for(int i=0;i<4;i++)if(options.visible[i])draw(g,mc,i,options.box(i,w,h),false);
+        for(int i=0;i<HudOptions.INFO_COUNT;i++)if(options.visible[i])
+            draw(g,mc,i,options.box(i,w,h,targetWidth(mc,i),HudOptions.ITEM_H),false);
     }
 }

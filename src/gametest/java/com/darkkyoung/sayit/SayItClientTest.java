@@ -41,6 +41,56 @@ public class SayItClientTest implements FabricClientGameTest {
             if(!names.contains(expected)) throw new AssertionError("Missing actual item name "+expected+" in "+line);
         }
     }
+    private static void drag(ClientGameTestContext context,double sx,double sy,int fromX,int fromY,int toX,int toY){
+        var input=context.getInput();input.setCursorPos(fromX*sx,fromY*sy);context.waitTicks(2);
+        input.holdMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);context.waitTicks(2);
+        input.setCursorPos(toX*sx,toY*sy);context.waitTicks(2);
+        input.releaseMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);context.waitTick();
+    }
+    private static void exerciseHudEditor(ClientGameTestContext context){
+        context.waitForScreen(HudEditorScreen.class);
+        double sx=context.computeOnClient(c->c.getWindow().getScreenWidth()/(double)c.getWindow().getGuiScaledWidth());
+        double sy=context.computeOnClient(c->c.getWindow().getScreenHeight()/(double)c.getWindow().getGuiScaledHeight());
+        context.takeScreenshot("sayit-editor-before-drag");
+        for(int i=0;i<HudOptions.TARGETS;i++){
+            final int target=i;
+            var before=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
+            int dx=i<HudOptions.INFO_COUNT?40:i==HudOptions.MIC?-70:i==HudOptions.EDIT?-30:-40;
+            int dy=i<HudOptions.INFO_COUNT?0:i==HudOptions.MIC?-22:i==HudOptions.EDIT?-45:40;
+            int hitX=i<HudOptions.INFO_COUNT?4:8;
+            int hitY=i<HudOptions.INFO_COUNT?4:i==HudOptions.METER?18:12;
+            drag(context,sx,sy,before.x()+hitX,before.y()+hitY,before.x()+hitX+dx,before.y()+hitY+dy);
+            int selected=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).selectedTarget());
+            var moved=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
+            if(selected!=i || Math.abs(moved.x()-before.x())<20)
+                throw new AssertionError("Could not directly select and drag "+HudOptions.NAMES[i]+" before="+before+" after="+moved+" selected="+selected);
+            drag(context,sx,sy,moved.right()-2,moved.bottom()-2,moved.right()+16,moved.bottom()+10);
+            var resized=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
+            if(resized.scale()<=moved.scale()+0.05)
+                throw new AssertionError("Could not resize "+HudOptions.NAMES[i]+" before="+moved+" after="+resized);
+        }
+        var saved=context.computeOnClient(c->{
+            var screen=(HudEditorScreen)c.gui.screen();var all=new HudPlacement[HudOptions.TARGETS];
+            for(int i=0;i<all.length;i++)all[i]=screen.placement(i);return all;
+        });
+        context.takeScreenshot("sayit-editor-after-drag");
+        context.clickScreenButton("저장");context.waitForScreen(HudSettingsScreen.class);
+        context.clickScreenButton("UI 위치 및 크기 편집");context.waitForScreen(HudEditorScreen.class);
+        context.runOnClient(c->{var screen=(HudEditorScreen)c.gui.screen();
+            for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
+                throw new AssertionError("HUD placement did not persist: "+HudOptions.NAMES[i]);
+            var loaded=new HudOptions();loaded.load();
+            for(int i=0;i<saved.length;i++)if(!saved[i].equals(loaded.placement[i]))
+                throw new AssertionError("HUD placement did not survive file reload: "+HudOptions.NAMES[i]);
+        });
+        context.clickScreenButton("기본값");context.clickScreenButton("취소");context.waitForScreen(HudSettingsScreen.class);
+        context.clickScreenButton("UI 위치 및 크기 편집");context.waitForScreen(HudEditorScreen.class);
+        context.runOnClient(c->{var screen=(HudEditorScreen)c.gui.screen();
+            for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
+                throw new AssertionError("Cancel changed "+HudOptions.NAMES[i]);
+        });
+        context.clickScreenButton("취소");context.waitForScreen(HudSettingsScreen.class);
+    }
     public void runTest(ClientGameTestContext context) {
         try (var icon=SayItClientTest.class.getResourceAsStream("/assets/sayit/textures/gui/sprites/hud_move.png")) {
             if(icon==null || javax.imageio.ImageIO.read(icon)==null)
@@ -188,7 +238,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
             context.waitForScreen(HudSettingsScreen.class);
             context.takeScreenshot("sayit-ingame-settings-popup");
-            for(String label:List.of("인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집","취소","완료")){
+            for(String label:List.of("인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집")){
                 context.runOnClient(mc->{
                     var button=mc.gui.screen().children().stream()
                         .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
@@ -197,6 +247,8 @@ public class SayItClientTest implements FabricClientGameTest {
                 });
                 context.waitTicks(2);
             }
+            exerciseHudEditor(context);
+            context.clickScreenButton("완료");
             context.waitFor(mc->mc.gui.screen()==null);
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)

@@ -25,8 +25,8 @@ public final class SayItClient implements ClientModInitializer {
     private Session.Target target=Session.Target.BLOCKS;
     private String pendingScreen;
     private boolean running, hold, wantAssist;
-    private final VoiceHud voiceHud=new VoiceHud(mic);
     private final HudOptions hudOptions=new HudOptions();
+    private final VoiceHud voiceHud=new VoiceHud(mic,hudOptions);
     private final InfoHud infoHud=new InfoHud(hudOptions);
 
     private java.nio.file.Path voiceConfig() { return FabricLoader.getInstance().getConfigDir().resolve("sayit"); }
@@ -92,7 +92,7 @@ public final class SayItClient implements ClientModInitializer {
             }
             while(editor.consumeClick()) {
                 if(running && game.gui.screen()==null)
-                    game.gui.setScreen(new HudSettingsScreen(null,hudOptions,infoHud));
+                    game.gui.setScreen(new HudSettingsScreen(null,hudOptions,infoHud,voiceHud));
             }
             voiceHud.guideEnabled=hudOptions.guide;
             infoHud.tick(game.isPaused());

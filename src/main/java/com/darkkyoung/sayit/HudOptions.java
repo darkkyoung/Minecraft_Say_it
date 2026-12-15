@@ -9,17 +9,30 @@ import net.fabricmc.loader.api.FabricLoader;
 
 /** Client-only HUD choices and normalized positions, independent of a world save. */
 final class HudOptions {
-    static final String[] NAMES={"날짜", "타이머", "좌표", "생물군계"};
-    static final int ITEM_W=170, ITEM_H=13;
+    static final int INFO_COUNT=4, MIC=4, EDIT=5, METER=6, TARGETS=7;
+    static final String[] NAMES={"날짜", "타이머", "좌표", "생물군계", "마이크 아이콘", "UI 편집 아이콘", "음량 게이지"};
+    static final int ITEM_W=170, ITEM_H=12, ICON_W=27, ICON_H=26, METER_W=150, METER_H=26;
     static final HudPlacement[] DEFAULT={new HudPlacement(0,0,1,true),new HudPlacement(0,0.03,1,true),
-            new HudPlacement(0,0.06,1,true),new HudPlacement(0,0.09,1,true)};
-    HudPlacement.Box box(int i,int width,int height){
+            new HudPlacement(0,0.06,1,true),new HudPlacement(0,0.09,1,true),
+            new HudPlacement(0.73,0.95,1,true),new HudPlacement(0.78,0.95,1,true),new HudPlacement(0.5,0.85,1,true)};
+    HudPlacement.Box box(int i,int width,int height,int baseW,int baseH){
         if(placement[i].equals(DEFAULT[i])){
-            var p=placement[i].at(7,7+i*14,width,height,ITEM_W,ITEM_H);
-            return p.box(width,height,ITEM_W,ITEM_H);
+            int x,y;
+            if(i<INFO_COUNT){x=7;y=7+i*14;}
+            else if(i==MIC || i==EDIT){
+                x=Math.max(0,Math.min(width-50,width/2+122))+(i==EDIT?24:0);
+                y=height-27;
+            } else {x=(width-baseW)/2;y=height-90;}
+            return placement[i].at(x,y,width,height,baseW,baseH).box(width,height,baseW,baseH);
         }
-        return placement[i].box(width,height,ITEM_W,ITEM_H);
+        if(i<INFO_COUNT && legacy[i]){
+            var old=placement[i].box(width,height,170,13);
+            return placement[i].at(old.x(),old.y(),width,height,baseW,baseH).box(width,height,baseW,baseH);
+        }
+        return placement[i].box(width,height,baseW,baseH);
     }
+    void setPlacement(int i,HudPlacement value){placement[i]=value;if(i<legacy.length)legacy[i]=false;}
+    final boolean[] legacy=new boolean[INFO_COUNT];
     final boolean[] visible={true,true,true,true};
     final HudPlacement[] placement=DEFAULT.clone();
     boolean guide=true;
@@ -30,10 +43,11 @@ final class HudOptions {
             Path path=file(); if(!Files.exists(path)||Files.size(path)>8192)return;
             var data=new Properties(); try(var reader=Files.newBufferedReader(path)){data.load(reader);}
             guide=Boolean.parseBoolean(data.getProperty("guide","true"));
-            for(int i=0;i<visible.length;i++){
-                visible[i]=Boolean.parseBoolean(data.getProperty("show."+i,"true"));
-                placement[i]=read(data,"place."+i,DEFAULT[i]);
-            }
+            for(int i=0;i<visible.length;i++)visible[i]=Boolean.parseBoolean(data.getProperty("show."+i,"true"));
+            for(int i=0;i<placement.length;i++)placement[i]=read(data,"place."+i,DEFAULT[i]);
+            boolean oldFormat=!"2".equals(data.getProperty("layout.version"));
+            for(int i=0;i<INFO_COUNT;i++)legacy[i]=!placement[i].equals(DEFAULT[i]) &&
+                    (oldFormat || Boolean.parseBoolean(data.getProperty("legacy."+i,"false")));
             remote=read(data,"remote",remote);
         } catch(IOException | IllegalArgumentException | SecurityException e){
             org.slf4j.LoggerFactory.getLogger("SayIt").warn("Could not load HUD preferences",e);
@@ -50,8 +64,12 @@ final class HudOptions {
         try {
             Path path=file(); Files.createDirectories(path.getParent());
             temp=Files.createTempFile(path.getParent(),"sayit-hud-",".tmp");
-            var data=new Properties();data.setProperty("guide",Boolean.toString(guide));
-            for(int i=0;i<visible.length;i++){data.setProperty("show."+i,Boolean.toString(visible[i]));write(data,"place."+i,placement[i]);}
+            var data=new Properties();data.setProperty("guide",Boolean.toString(guide));data.setProperty("layout.version","2");
+            for(int i=0;i<visible.length;i++){
+                data.setProperty("show."+i,Boolean.toString(visible[i]));
+                data.setProperty("legacy."+i,Boolean.toString(legacy[i]));
+            }
+            for(int i=0;i<placement.length;i++)write(data,"place."+i,placement[i]);
             write(data,"remote",remote);
             try(var writer=Files.newBufferedWriter(temp)){data.store(writer,"Say It HUD");}
             try{Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
