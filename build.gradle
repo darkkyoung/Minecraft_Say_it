@@ -49,10 +49,16 @@ def prepareArt = tasks.register('prepareSayItArt') {
 sourceSets.main.resources.srcDir(prepareArt)
 
 // Offline experimental replays only; never part of the production runtime or normal build.
+sourceSets {
+    voiceLab {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+    }
+}
 tasks.register('voiceBenchmark', JavaExec) {
-    dependsOn(tasks.named('testClasses'), tasks.named('jar'))
+    dependsOn(tasks.named('voiceLabClasses'), tasks.named('jar'))
     mainClass = 'com.darkkyoung.sayit.VoiceBenchmark'
-    classpath = sourceSets.test.runtimeClasspath + files(tasks.named('jar').flatMap { it.archiveFile })
+    classpath = sourceSets.voiceLab.runtimeClasspath + files(tasks.named('jar').flatMap { it.archiveFile })
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(java_version as int) }
     args providers.gradleProperty('voiceLabDir').getOrElse('build/voice-lab')
     maxHeapSize = '2g'

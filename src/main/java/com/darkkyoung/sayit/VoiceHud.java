@@ -13,7 +13,9 @@ final class VoiceHud {
     boolean guideEnabled=true;
     private String guideWords="", guideBlocks="", guideItems="";
     private long guideUntil;
-    void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; guideUntil=System.nanoTime()+5_000_000_000L; }
+    private GuideLine cachedGuide;
+    private record GuideLine(int available,String prefix,String middle,String suffix,int width,boolean removed){}
+    void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; cachedGuide=null; guideUntil=System.nanoTime()+5_000_000_000L; }
     net.minecraft.client.KeyMapping toggle,editor;
     private static final Identifier EDIT_ICON=Identifier.fromNamespaceAndPath("sayit","textures/gui/sprites/hud_move.png");
 
@@ -69,21 +71,24 @@ final class VoiceHud {
     private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int left,int right,int center,int y){
         if(!guideEnabled || !running || System.nanoTime()>=guideUntil)return;
         int available=right-left-10;
-        String names=deletedNames(guideBlocks,guideItems);
-        String suffix=names.isEmpty()?"삭제 대상 없음":" 삭제";
-        int suffixWidth=mc.font.width(suffix);
-        if(available<suffixWidth)return;
-        String prefix=guideWords.isBlank()?"":"["+guideWords+"] ";
-        prefix=fit(mc,prefix,Math.max(0,(available-suffixWidth)/2));
-        // Keep the red result visible even when a deletion affects many distinct types.
-        String middle=fit(mc,names,Math.max(0,available-mc.font.width(prefix)-suffixWidth));
-        int w=mc.font.width(prefix)+mc.font.width(middle)+suffixWidth+10;
-        int gx=Math.max(left,Math.min(right-w,center-w/2)),top=y-30;
-        g.fill(gx,top-2,gx+w,top+11,0xD0121215);
+        if(cachedGuide==null || cachedGuide.available()!=available){
+            String names=deletedNames(guideBlocks,guideItems);
+            String suffix=names.isEmpty()?"삭제 대상 없음":" 삭제";
+            int suffixWidth=mc.font.width(suffix);
+            if(available<suffixWidth)return;
+            String prefix=guideWords.isBlank()?"":"["+fit(mc,guideWords,Math.max(0,(available-suffixWidth)/2-mc.font.width("[] ")))+"] ";
+            if(mc.font.width(prefix)+suffixWidth>available)prefix="";
+            String middle=fit(mc,names,Math.max(0,available-mc.font.width(prefix)-suffixWidth));
+            int w=mc.font.width(prefix)+mc.font.width(middle)+suffixWidth+10;
+            cachedGuide=new GuideLine(available,prefix,middle,suffix,w,!names.isEmpty());
+        }
+        var line=cachedGuide;
+        int gx=Math.max(left,Math.min(right-line.width(),center-line.width()/2)),top=y-30;
+        g.fill(gx,top-2,gx+line.width(),top+11,0xD0121215);
         int x=gx+5;
-        g.text(mc.font,prefix,x,top,0xff79ffcc,true);x+=mc.font.width(prefix);
-        g.text(mc.font,middle,x,top,0xffffffff,true);x+=mc.font.width(middle);
-        g.text(mc.font,suffix,x,top,names.isEmpty()?0xffb2b5bb:0xffff6262,true);
+        g.text(mc.font,line.prefix(),x,top,0xff79ffcc,true);x+=mc.font.width(line.prefix());
+        g.text(mc.font,line.middle(),x,top,0xffffffff,true);x+=mc.font.width(line.middle());
+        g.text(mc.font,line.suffix(),x,top,line.removed()?0xffff6262:0xffb2b5bb,true);
     }
     void drawTarget(GuiGraphicsExtractor g,Minecraft mc,int target,HudPlacement.Box box,boolean preview){
         var pose=g.pose();pose.pushMatrix();

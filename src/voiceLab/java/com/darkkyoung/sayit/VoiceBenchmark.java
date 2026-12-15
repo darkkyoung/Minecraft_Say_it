@@ -11,7 +11,7 @@ public final class VoiceBenchmark {
     record Clip(String file,String spoken,String expected,String category,String variant,double end_ms){}
     record Row(String engine,String file,String category,String spoken,String expected,String raw,
                int expected_ids,int actual_ids,String outcome,double decision_ms,double cpu_ms){}
-    record Zip(String file,String raw,double cpu_ms,double endpoint_ms){}
+    record Zip(String engine,String file,String raw,double cpu_ms,double endpoint_ms){}
     record Result(Set<String> ids,String raw,double endpoint,double cpu){}
     static final Gson GSON=new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
 
@@ -112,7 +112,7 @@ public final class VoiceBenchmark {
             for(var clip:clips)lookup.put(clip.file(),clip);
             for(var z:GSON.fromJson(Files.readString(root.resolve("zipformer.json")),Zip[].class)){
                 var selected=ids(VoiceLabDecision.match(names,z.raw()));
-                rows.add(evaluate("zipformer-oracle-end",names,lookup.get(z.file()),new Result(selected,z.raw(),z.endpoint_ms(),z.cpu_ms())));
+                rows.add(evaluate(z.engine(),names,lookup.get(z.file()),new Result(selected,z.raw(),z.endpoint_ms(),z.cpu_ms())));
             }
         }
         Files.writeString(root.resolve("report.json"),GSON.toJson(rows));

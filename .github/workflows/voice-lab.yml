@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/voice-lab/**'
       - 'src/test/java/com/darkkyoung/sayit/Voice*'
+      - 'src/voiceLab/**'
+      - 'src/main/java/com/darkkyoung/sayit/VoiceLabDecision.java'
       - '.github/workflows/voice-lab.yml'
 permissions:
   contents: read

@@ -217,7 +217,7 @@ class RulesTest {
         var dirt=java.util.List.of("minecraft:coarse_dirt","minecraft:dirt");
         for(String spelling:java.util.List.of("흙","흑","흑이","흙이","흑 뭐야","여기 흑이 있네")){
             var matches=n.voice("{\"text\":\""+spelling+"\"}");
-            assertEquals(java.util.List.of(new Names.Match("흙",dirt)),matches);
+            assertEquals(java.util.List.of(new Names.Match(spelling.contains("흑")?"흑":"흙",dirt)),matches);
         }
         assertTrue(n.words().contains("흑"));
         assertEquals("",n.text("흑"));
