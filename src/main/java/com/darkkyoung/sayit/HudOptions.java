@@ -13,6 +13,13 @@ final class HudOptions {
     static final int ITEM_W=170, ITEM_H=13;
     static final HudPlacement[] DEFAULT={new HudPlacement(0,0,1,true),new HudPlacement(0,0.03,1,true),
             new HudPlacement(0,0.06,1,true),new HudPlacement(0,0.09,1,true)};
+    HudPlacement.Box box(int i,int width,int height){
+        if(placement[i].equals(DEFAULT[i])){
+            var p=placement[i].at(7,7+i*14,width,height,ITEM_W,ITEM_H);
+            return p.box(width,height,ITEM_W,ITEM_H);
+        }
+        return placement[i].box(width,height,ITEM_W,ITEM_H);
+    }
     final boolean[] visible={true,true,true,true};
     final HudPlacement[] placement=DEFAULT.clone();
     boolean guide=true;

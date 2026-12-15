@@ -30,9 +30,9 @@ final class HudEditorScreen extends Screen {
         button("취소",5,79,46,()->{System.arraycopy(original,0,options.placement,0,4);options.remote=originalRemote;onClose();});
         button("저장",114,79,47,()->{options.remote=remote;if(options.save()){saved=true;onClose();}else saveError=true;});
     }
-    private HudPlacement.Box box(int i){return options.placement[i].box(width,height,HudOptions.ITEM_W,HudOptions.ITEM_H);}
+    private HudPlacement.Box box(int i){return options.box(i,width,height);}
     private void align(boolean horizontal,double value){var p=options.placement[selected];options.placement[selected]=new HudPlacement(horizontal?value:p.horizontal(),horizontal?p.vertical():value,p.scale(),true);}
-    private void resize(double delta){var p=options.placement[selected];options.placement[selected]=p.resized(p.scale()+delta,width,height,HudOptions.ITEM_W,HudOptions.ITEM_H);}
+    private void resize(double delta){var p=options.placement[selected];var b=box(selected);options.placement[selected]=new HudPlacement(0,0,p.scale()+delta,true).at(b.x(),b.y(),width,height,HudOptions.ITEM_W,HudOptions.ITEM_H);}
     @Override public void extractBackground(GuiGraphicsExtractor g){g.fill(0,0,width,height,0x44000000);}
     @Override public void extractRenderState(GuiGraphicsExtractor g){
         if(snapping){g.fill(width/2,7,width/2+1,height-1,0x9979f1d0);g.fill(7,height/2,width-7,height/2+1,0x9979f1d0);}

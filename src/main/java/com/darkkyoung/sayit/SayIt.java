@@ -203,7 +203,7 @@ public final class SayIt implements ModInitializer {
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
                 }
-                if(s.resetTime) p.level().setDayTime(0);
+                if(s.resetTime) resetWorldClock(server);
                 p.setGameMode(GameType.SURVIVAL);
                 state(p,(s.hold?"running-hold":"running-always")+"/"+s.target);
                 title(p,"§a§l시작!");
@@ -237,6 +237,11 @@ public final class SayIt implements ModInitializer {
             }
             if (System.nanoTime()-end>=0) break;
         }
+    }
+    static void resetWorldClock(MinecraftServer server) {
+        var clocks=server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK);
+        server.clockManager().setTotalTicks(clocks.getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD),0L);
+        server.forceGameTimeSynchronization();
     }
     private void restoreMode(ServerPlayer p) {
         var prior=previousMode.remove(p.getUUID());

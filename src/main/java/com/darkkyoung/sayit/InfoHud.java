@@ -35,6 +35,6 @@ final class InfoHud {
         var mc=Minecraft.getInstance();if(!running||mc.player==null||mc.level==null||mc.gui.hud.isHidden())return;
         if(mc.gui.screen() instanceof HudEditorScreen)return;
         int w=mc.getWindow().getGuiScaledWidth(),h=mc.getWindow().getGuiScaledHeight();
-        for(int i=0;i<4;i++)if(options.visible[i])draw(g,mc,i,options.placement[i].box(w,h,HudOptions.ITEM_W,HudOptions.ITEM_H),false);
+        for(int i=0;i<4;i++)if(options.visible[i])draw(g,mc,i,options.box(i,w,h),false);
     }
 }

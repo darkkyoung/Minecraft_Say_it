@@ -131,6 +131,8 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
+                var clocks=server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK);
+                server.clockManager().setTotalTicks(clocks.getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD),42000L);
                 var pos=player.blockPosition().offset(3,4,1);
                 at.set(pos);
                 player.getInventory().setItem(0,new ItemStack(Items.DIAMOND,5));
@@ -162,6 +164,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitTicks(70);
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
+                if(player.level().getOverworldClockTime()>1000) throw new AssertionError("world time was not reset at start");
                 if(player.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL || !player.getInventory().isEmpty()
                     || !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty())
                     throw new AssertionError("challenge start must clear inventory and set survival mode");
