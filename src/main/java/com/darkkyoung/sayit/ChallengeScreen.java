@@ -29,6 +29,7 @@ final class ChallengeScreen extends Screen {
             draft.drops=Boolean.parseBoolean(a[5]);
             draft.protect=Boolean.parseBoolean(a[6]);
             if(a.length>7) draft.clearInventory=Boolean.parseBoolean(a[7]);
+            if(a.length>8) draft.resetTime=Boolean.parseBoolean(a[8]);
             page=switch(draft.stage){case WELCOME->0;case SETUP->2;case RUNNING->3;case COUNTDOWN->4;};
         }
     }
@@ -49,6 +50,7 @@ final class ChallengeScreen extends Screen {
         send.accept(draft.drops?"drops-on":"drops-off");
         send.accept(draft.protect?"protect-on":"protect-off");
         send.accept(draft.clearInventory?"clear-on":"clear-off");
+        send.accept(draft.resetTime?"time-on":"time-off");
         send.accept("confirm");
         onClose();
     }
@@ -66,23 +68,26 @@ final class ChallengeScreen extends Screen {
                 String name=switch(t){case BLOCKS->"블록";case ITEMS->"아이템";case BOTH->"블록+아이템";};
                 button(12+88*t.ordinal(),54,84,(draft.target==t?"§a● ":"")+name,()->{draft.target=t;show(2);});
             }
-            button(100,77,172,draft.target.blocks()?draft.size+" × "+draft.size+" × "+draft.size:"소지품 전체",()->{
-                if(draft.target.blocks()){draft.size=draft.size%64+16;show(2);}
-            });
+            if(draft.target.blocks()) {
+                button(100,77,22,"<",()->{draft.size=(draft.size+32)%64+16;show(2);});
+                button(122,77,128,draft.size+" × "+draft.size+" × "+draft.size,()->{});
+                button(250,77,22,">",()->{draft.size=draft.size%64+16;show(2);});
+            } else button(100,77,172,"소지품 전체",()->{});
             button(100,100,172,draft.hold?push+" 누르는 동안":"상시 인식",()->{draft.hold=!draft.hold;show(2);});
             if(draft.target.blocks()){
                 button(208,123,64,draft.drops?"§aON":"§bOFF",()->{draft.drops=!draft.drops;show(2);});
                 button(208,151,64,draft.protect?"§aON":"§6OFF",()->{draft.protect=!draft.protect;show(2);});
             }
             button(208,179,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
-            button(12,211,78,"이전",()->show(1));
-            button(94,211,178,"§a§l게임 시작 (3초)",this::confirm);
+            button(208,207,64,draft.resetTime?"§aON":"§bOFF",()->{draft.resetTime=!draft.resetTime;show(2);});
+            button(12,239,78,"이전",()->show(1));
+            button(94,239,178,"§a§l게임 시작 (3초)",this::confirm);
         } else {
             button(16,161,252,"계속하기",this::onClose);
             button(16,184,252,page==3?"게임 종료":"시작 취소",()->{send.accept(page==3?"stop":"cancel");onClose();});
         }
     }
-    private int panelHeight(){return page==2?240:214;}
+    private int panelHeight(){return page==2?268:214;}
     // In-game pixel illustration: the same ore disappears from the stone wall after speech.
     private void example(GuiGraphicsExtractor g){
         int top=y+47;
@@ -143,6 +148,8 @@ final class ChallengeScreen extends Screen {
             }else line(g,128,"개인 인벤토리와 장비를 대상으로 합니다.",MINT);
             line(g,179,"시작 시 인벤토리 초기화",WHITE);
             line(g,190,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
+            line(g,207,"시작 시 시간 초기화",WHITE);
+            line(g,218,draft.resetTime?"월드 시간을 첫날 아침으로 변경":"현재 월드 시간 유지",draft.resetTime?0xffff9379:MINT);
         } else {
             line(g,112,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
             line(g,130,"삭제 대상: "+target(),WHITE);

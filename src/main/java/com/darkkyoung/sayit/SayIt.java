@@ -191,6 +191,7 @@ public final class SayIt implements ModInitializer {
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
                 }
+                if(s.resetTime) p.level().setDayTime(0);
                 p.setGameMode(GameType.SURVIVAL);
                 state(p,(s.hold?"running-hold":"running-always")+"/"+s.target);
                 title(p,"§a§l시작!");
@@ -241,7 +242,7 @@ public final class SayIt implements ModInitializer {
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         switch(key){
-            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory);
+            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory+"/"+s.resetTime);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
             case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");}}
             case "confirm" -> {if(s.confirm()){
