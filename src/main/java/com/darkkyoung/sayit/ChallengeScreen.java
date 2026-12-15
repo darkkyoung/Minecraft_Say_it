@@ -14,13 +14,10 @@ final class ChallengeScreen extends Screen {
     private final Consumer<String> send;
     private final Session draft=new Session();
     private final String toggle,push;
-    private final HudOptions options;
-    private final InfoHud infoHud;
     private int x,y,page;
-    ChallengeScreen(String state,Consumer<String> send,String toggle,String push,HudOptions options,InfoHud infoHud){
+    ChallengeScreen(String state,Consumer<String> send,String toggle,String push){
         super(Component.literal("Say It!"));
         this.send=send;
-        this.options=options;this.infoHud=infoHud;
         this.toggle=toggle;
         this.push=push;
         if(state.startsWith("menu/")){
@@ -83,16 +80,14 @@ final class ChallengeScreen extends Screen {
             }
             button(208,179,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
             button(208,207,64,draft.resetTime?"§aON":"§bOFF",()->{draft.resetTime=!draft.resetTime;show(2);});
-            button(12,235,260,"화면 설정 및 UI 편집",()->minecraft.gui.setScreen(new HudSettingsScreen(this,options,infoHud)));
-            button(12,260,78,"이전",()->show(1));
-            button(94,260,178,"§a§l게임 시작 (3초)",this::confirm);
+            button(12,239,78,"이전",()->show(1));
+            button(94,239,178,"§a§l게임 시작 (3초)",this::confirm);
         } else {
-            button(16,138,252,"화면 설정 및 UI 편집",()->minecraft.gui.setScreen(new HudSettingsScreen(this,options,infoHud)));
             button(16,161,252,"계속하기",this::onClose);
             button(16,184,252,page==3?"게임 종료":"시작 취소",()->{send.accept(page==3?"stop":"cancel");onClose();});
         }
     }
-    private int panelHeight(){return page==2?289:214;}
+    private int panelHeight(){return page==2?268:214;}
     // In-game pixel illustration: the same ore disappears from the stone wall after speech.
     private void example(GuiGraphicsExtractor g){
         int top=y+47;

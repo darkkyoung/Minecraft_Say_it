@@ -2,6 +2,8 @@ package com.darkkyoung.sayit;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.resources.Identifier;
 
 /** Compact mic level meter above vanilla health and hunger; never uses chat or action bar. */
 final class VoiceHud {
@@ -11,7 +13,8 @@ final class VoiceHud {
     private String guideWords="", guideBlocks="", guideItems="";
     private long guideUntil;
     void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; guideUntil=System.nanoTime()+5_000_000_000L; }
-    net.minecraft.client.KeyMapping toggle;
+    net.minecraft.client.KeyMapping toggle,editor;
+    private static final Identifier EDIT_ICON=Identifier.fromNamespaceAndPath("sayit","hud_move");
 
     private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
         boolean off=mic.mode()!=Microphone.Mode.LIVE || mic.muted();
@@ -31,10 +34,22 @@ final class VoiceHud {
             g.fill(x+5+i,y+5+i,x+7+i,y+7+i,0xffff4949);
             g.fill(x+16-i,y+5+i,x+18-i,y+7+i,0xffff4949);
         }
-        String key=toggle.getTranslatedKeyMessage().getString();
+        keyLabel(g,mc,toggle,x,y);
+    }
+    private void keyLabel(GuiGraphicsExtractor g,Minecraft mc,net.minecraft.client.KeyMapping keymap,int x,int y){
+        if(keymap==null)return;
+        String key=keymap.getTranslatedKeyMessage().getString();
         int left=x+24-mc.font.width(key);
         g.fill(left-2,y-4,x+26,y+7,0xff11151c);
         g.text(mc.font,key,left,y-3,0xffffffff,true);
+    }
+    private void editorSlot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
+        g.fill(x,y,x+22,y+22,0xff111111);
+        g.fill(x+1,y+1,x+21,y+21,0xffdedede);
+        g.fill(x+1,y+1,x+20,y+20,0xff545454);
+        g.fill(x+3,y+3,x+20,y+20,0xff272930);
+        g.blitSprite(GuiPipeline.TEXTURED,EDIT_ICON,x+3,y+3,16,16);
+        keyLabel(g,mc,editor,x,y);
     }
     VoiceHud(Microphone mic){this.mic=mic;}
     private String translateKeys(String keys){
@@ -69,7 +84,11 @@ final class VoiceHud {
         if(mc.player==null||mc.level==null||mc.gui.hud.isHidden())return;
 
         int width=mc.getWindow().getGuiScaledWidth(), height=mc.getWindow().getGuiScaledHeight();
-        if(running) slot(g,mc,Math.min(width-28,width/2+122),height-23);
+        if(running) {
+            int x=Math.max(0,Math.min(width-50,width/2+122)),y=height-23;
+            slot(g,mc,x,y);
+            editorSlot(g,mc,x+24,y);
+        }
         drawGuide(g,mc,width,height-76);
         if(mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty()))return;
         int count=Math.min(48,Math.max(8,(width-24)/3));

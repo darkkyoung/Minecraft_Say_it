@@ -40,7 +40,9 @@ public final class SayItClient implements ClientModInitializer {
             Identifier.fromNamespaceAndPath("sayit","info"),infoHud::render);
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
         var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
+        var editor=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.editor",InputConstants.KEY_U,KeyMapping.Category.MISC));
         voiceHud.toggle=toggle;
+        voiceHud.editor=editor;
         ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->voiceHud.guide(payload.words(),payload.blocks(),payload.items()));
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
@@ -85,8 +87,12 @@ public final class SayItClient implements ClientModInitializer {
             }
             if(pendingScreen!=null && (game.gui.screen()==null || game.gui.screen() instanceof ChallengeScreen)){
                 game.gui.setScreen(new ChallengeScreen(pendingScreen,this::session,
-                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString(),hudOptions,infoHud));
+                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString()));
                 pendingScreen=null;
+            }
+            while(editor.consumeClick()) {
+                if(running && game.gui.screen()==null)
+                    game.gui.setScreen(new HudSettingsScreen(null,hudOptions,infoHud));
             }
             voiceHud.guideEnabled=hudOptions.guide;
             infoHud.tick(game.isPaused());

@@ -45,7 +45,7 @@ public class SayItClientTest implements FabricClientGameTest {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
-            for(String label:List.of("게임 시작","모드 설정","아이템","화면 설정 및 UI 편집","인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집","취소","완료","이전","이전")){
+            for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
                 context.runOnClient(mc->{
                     var screen=mc.gui.screen();
                     var button=screen.children().stream()
@@ -56,6 +56,9 @@ public class SayItClientTest implements FabricClientGameTest {
                 context.waitTicks(2);
             }
             context.runOnClient(mc->mc.gui.screen().onClose());
+            context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
+            context.waitTicks(2);
+            context.runOnClient(mc->{if(mc.gui.screen()!=null)throw new AssertionError("U must not open HUD settings before challenge starts");});
             context.runOnClient(mc->{
                 var names=new SayItClient().names();
                 if(names==null) throw new AssertionError("Official Korean dictionary unavailable");
@@ -172,6 +175,18 @@ public class SayItClientTest implements FabricClientGameTest {
                     || !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty())
                     throw new AssertionError("challenge start must clear inventory and set survival mode");
             });
+            context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
+            context.waitForScreen(HudSettingsScreen.class);
+            for(String label:List.of("인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집","취소","완료")){
+                context.runOnClient(mc->{
+                    var button=mc.gui.screen().children().stream()
+                        .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
+                        .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+                    button.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+                });
+                context.waitTicks(2);
+            }
+            context.waitFor(mc->mc.gui.screen()==null);
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
                     throw new AssertionError("deleted before explicit start");
