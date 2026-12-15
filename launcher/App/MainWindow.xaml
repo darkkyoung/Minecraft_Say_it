@@ -70,7 +70,7 @@
         <TextBlock FontFamily="Segoe UI" FontWeight="Bold" FontSize="12" Foreground="#A4F4CB" Text="MINECRAFT JAVA EDITION  /  음성 챌린지"/>
         <TextBlock FontFamily="Segoe UI" FontSize="45" FontWeight="Black" Foreground="#F3FFF8" Text="Say It!" Margin="-2,0,0,4"/>
         <TextBlock Foreground="#E7F4EC" FontSize="14" TextWrapping="Wrap" Text="블록 이름을 말하면, 내 주변에서 그 블록만 사라져요."/>
-        <TextBlock Foreground="#C8E7D6" FontSize="12" Text="기본 가로 48 × 48칸 · 세로 전체 · 한국어 음성" Margin="0,5,0,0"/>
+        <TextBlock Foreground="#C8E7D6" FontSize="12" Text="기본 16 × 16 × 16칸 · 블록+아이템 · 한국어 음성" Margin="0,5,0,0"/>
        </StackPanel>
        <Border Background="#DC102017" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="7,3" CornerRadius="4">
         <TextBlock Foreground="#E8F6ED" FontSize="10" Text="AI 플레이 콘셉트"/>
