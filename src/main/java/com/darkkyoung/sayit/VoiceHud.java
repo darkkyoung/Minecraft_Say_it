@@ -8,6 +8,7 @@ import net.minecraft.resources.Identifier;
 /** Compact mic level meter above vanilla health and hunger; never uses chat or action bar. */
 final class VoiceHud {
     private final Microphone mic;
+    private final HudOptions options;
     boolean running;
     boolean guideEnabled=true;
     private String guideWords="", guideBlocks="", guideItems="";
@@ -51,7 +52,7 @@ final class VoiceHud {
         g.blit(GuiPipeline.TEXTURED,EDIT_ICON,x+3,y+3,0,0,16,16,16,16);
         keyLabel(g,mc,editor,x,y);
     }
-    VoiceHud(Microphone mic){this.mic=mic;}
+    VoiceHud(Microphone mic,HudOptions options){this.mic=mic;this.options=options;}
     private String translateKeys(String keys){
         var result=new StringBuilder();
         for(String key:keys.split("\n")){
@@ -61,7 +62,7 @@ final class VoiceHud {
         }
         return result.toString();
     }
-    private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int width,int y){
+    private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int width,int center,int y){
         if(!guideEnabled || !running || System.nanoTime()>=guideUntil)return;
         String blocks=translateKeys(guideBlocks),items=translateKeys(guideItems);
         var lines=new java.util.ArrayList<String>();
@@ -75,42 +76,45 @@ final class VoiceHud {
             while(line.length()>1 && mc.font.width(line)>width-32)line=line.substring(0,line.length()-1);
             lines.set(i,line);w=Math.max(w,mc.font.width(line));
         }
-        w+=10;int gx=(width-w)/2,top=y-19-lines.size()*11;
+        w+=10;int gx=center-w/2,top=y-19-lines.size()*11;
         g.fill(gx,top-2,gx+w,y-16,0xD0121215);
         for(int i=0;i<lines.size();i++)g.text(mc.font,lines.get(i),gx+5,top+i*11,i==0?0xff79ffcc:0xffffffff,true);
     }
+    void drawTarget(GuiGraphicsExtractor g,Minecraft mc,int target,HudPlacement.Box box,boolean preview){
+        var pose=g.pose();pose.pushMatrix();
+        try{
+            pose.translate(box.x(),box.y());pose.scale(box.scale());
+            if(target==HudOptions.MIC){slot(g,mc,0,4);return;}
+            if(target==HudOptions.EDIT){editorSlot(g,mc,0,4);return;}
+            int viewport=Math.max(HudOptions.METER_W,(int)(mc.getWindow().getGuiScaledWidth()/box.scale()));
+            drawGuide(g,mc,viewport,HudOptions.METER_W/2,14);
+            if(!preview && (mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())))return;
+            int count=48,y=14;
+            g.fill(0,y,HudOptions.METER_W,y+12,0xD0121215);
+            g.fill(1,y+1,HudOptions.METER_W-1,y+2,0xFF424247);
+            int filled=preview?12:AudioMeter.bars(mic.level(),count);
+            for(int i=0;i<count;i++){
+                int left=4+i*3;int color=i<filled?0xFFFFC34D:0xFF424248;
+                g.fill(left,y+3,left+2,y+9,color);
+            }
+            String raw=mic.transcript();
+            String label=preview?"듣는 중":!mic.error().isEmpty()?mic.error():!mic.ready()?mic.preparingLabel():
+                mic.paused()?"일시 정지":raw.isEmpty()?(mic.mode()==Microphone.Mode.TEST?mic.testLabel()+" · 듣는 중":mic.listeningLabel()):raw;
+            if(!preview && raw.length()>0 && mic.mode()==Microphone.Mode.TEST)label=mic.testLabel()+" · "+label;
+            while(label.length()>1 && mc.font.width(label)>viewport-24)label=label.substring(0,label.length()-1);
+            int tw=mc.font.width(label),center=HudOptions.METER_W/2;
+            g.fill(center-tw/2-4,0,center+(tw+1)/2+4,12,0xA0121215);
+            g.text(mc.font,label,center-tw/2,2,mic.finalized()?0xFFFFC34D:mic.rejected()?0xFFFF7777:0xFFF2F2F2,true);
+        }finally{pose.popMatrix();}
+    }
     void render(GuiGraphicsExtractor g) {
         var mc=Minecraft.getInstance();
-        if(mc.player==null||mc.level==null||mc.gui.hud.isHidden())return;
-
-        int width=mc.getWindow().getGuiScaledWidth(), height=mc.getWindow().getGuiScaledHeight();
-        if(running) {
-            int x=Math.max(0,Math.min(width-50,width/2+122)),y=height-23;
-            slot(g,mc,x,y);
-            editorSlot(g,mc,x+24,y);
+        if(mc.player==null||mc.level==null||mc.gui.hud.isHidden() || mc.gui.screen() instanceof HudEditorScreen)return;
+        int width=mc.getWindow().getGuiScaledWidth(),height=mc.getWindow().getGuiScaledHeight();
+        if(running){
+            for(int target:new int[]{HudOptions.MIC,HudOptions.EDIT})
+                drawTarget(g,mc,target,options.box(target,width,height,HudOptions.ICON_W,HudOptions.ICON_H),false);
         }
-        drawGuide(g,mc,width,height-76);
-        if(mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty()))return;
-        int count=Math.min(48,Math.max(8,(width-24)/3));
-        int barWidth=count*3+6, x=(width-barWidth)/2;
-        // Extra room for multiple health rows, armor, mount and air HUD.
-        int y=height-76;
-        g.fill(x,y,x+barWidth,y+12,0xD0121215);
-        g.fill(x+1,y+1,x+barWidth-1,y+2,0xFF424247);
-        int filled=AudioMeter.bars(mic.level(),count);
-        for(int i=0;i<count;i++){
-            int left=x+4+i*3;
-            int color=i<filled?0xFFFFC34D:0xFF424248;
-            g.fill(left,y+3,left+2,y+9,color);
-        }
-        String raw=mic.transcript();
-        String label=!mic.error().isEmpty()?mic.error():!mic.ready()?mic.preparingLabel():
-            mic.paused()?"일시 정지":raw.isEmpty()?(mic.mode()==Microphone.Mode.TEST?mic.testLabel()+" · 듣는 중":mic.listeningLabel()):raw;
-        if(raw.length()>0 && mic.mode()==Microphone.Mode.TEST)label=mic.testLabel()+" · "+label;
-        while(label.length()>1 && mc.font.width(label)>width-24)
-            label=label.substring(0,label.length()-1);
-        int tw=mc.font.width(label);
-        g.fill((width-tw)/2-4,y-14,(width+tw)/2+4,y-2,0xA0121215);
-        g.text(mc.font,label,(width-tw)/2,y-12,mic.finalized()?0xFFFFC34D:mic.rejected()?0xFFFF7777:0xFFF2F2F2,true);
+        drawTarget(g,mc,HudOptions.METER,options.box(HudOptions.METER,width,height,HudOptions.METER_W,HudOptions.METER_H),false);
     }
 }
