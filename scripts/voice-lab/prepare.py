@@ -65,7 +65,11 @@ def main():
         tts=sherpa_onnx.OfflineTts(config)
         def synth(text):
             audio=tts.generate(text,sid=0,speed=1.0)
-            return np.asarray(audio.samples,dtype=np.float32),audio.sample_rate
+            a=np.asarray(audio.samples,dtype=np.float32)
+            if not len(a) or float(np.max(np.abs(a)))<.002:
+                audio=tts.generate(text+".",sid=0,speed=.85)
+                a=np.asarray(audio.samples,dtype=np.float32)
+            return a,audio.sample_rate
     else:
         print(subprocess.check_output(["espeak-ng","--version"],text=True),flush=True)
         def synth(text):
@@ -76,6 +80,7 @@ def main():
                     return np.frombuffer(f.readframes(f.getnframes()),dtype="<i2").astype(np.float32)/32768, f.getframerate()
     rng=np.random.default_rng(412)
     rows=json.loads((root/"samples.json").read_text()) if o.append else []
+    initial=len(rows); skipped=[]
     def write(spoken,expected,audio,variant,category):
         audio=np.asarray(audio,dtype=np.float32)
         first=2400
@@ -90,8 +95,11 @@ def main():
         a,rate=synth(spoken)
         if rate!=16000:a=resample_poly(a,16000,rate)
         # Trim synthetic silence (not real-world VAD). Preserve 30 ms at each end.
-        valid=np.flatnonzero(np.abs(a)>max(.002,float(np.max(np.abs(a)))*.015))
-        if not len(valid): raise RuntimeError(spoken)
+        valid=np.flatnonzero(np.abs(a)>max(.002,float(np.max(np.abs(a)))*.015)) if len(a) else []
+        if not len(valid):
+            skipped.append(dict(source=o.engine,spoken=spoken,reason="TTS emitted no usable audio"))
+            print("Skipped unusable TTS waveform:",o.engine,spoken,flush=True)
+            continue
         a=a[max(0,valid[0]-480):min(len(a),valid[-1]+481)]
         a=a/max(.01,float(np.max(np.abs(a))))*.45
         category="short" if spoken in WORDS else "phrase" if expected else "negative"
@@ -102,6 +110,8 @@ def main():
     write("","",np.zeros(4800),"silence","negative")
     click=np.zeros(4800);click[1200:1240]=.4
     write("","",click,"click","negative")
+    if len(rows)-initial<=2:raise RuntimeError("No usable speech generated")
+    (root/f"skipped-{o.engine}.json").write_text(json.dumps(skipped,ensure_ascii=False),encoding="utf-8")
     (root/"samples.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
-    print("Prepared",len(rows),"total clips; synthetic engine:",o.engine,"two conditions")
+    print("Prepared",len(rows),"total clips; synthetic engine:",o.engine,"two conditions; skipped",len(skipped))
 if __name__=="__main__": main()

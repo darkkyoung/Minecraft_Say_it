@@ -63,6 +63,7 @@ jobs:
             build/voice-lab/report.json
             build/voice-lab/run.log
             build/voice-lab/samples.json
+            build/voice-lab/skipped-*.json
             build/voice-lab/zipformer.json
           if-no-files-found: warn
           retention-days: 14
