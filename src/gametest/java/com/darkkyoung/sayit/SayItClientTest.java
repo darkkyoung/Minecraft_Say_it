@@ -42,6 +42,12 @@ public class SayItClientTest implements FabricClientGameTest {
         }
     }
     public void runTest(ClientGameTestContext context) {
+        try (var icon=SayItClientTest.class.getResourceAsStream("/assets/sayit/textures/gui/sprites/hud_move.png")) {
+            if(icon==null || javax.imageio.ImageIO.read(icon)==null)
+                throw new AssertionError("HUD shortcut icon is missing or invalid");
+        } catch(java.io.IOException e) {
+            throw new AssertionError("HUD shortcut icon cannot be read",e);
+        }
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
