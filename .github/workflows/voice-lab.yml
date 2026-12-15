@@ -33,6 +33,13 @@ jobs:
           sudo apt-get install -y espeak-ng
           python -m pip install scipy==1.15.3 numpy==1.26.4
           python scripts/voice-lab/prepare.py build/voice-lab --mc "$(sed -n 's/^minecraft_version=//p' gradle.properties)" --engine espeak
+      - name: Add a neural Korean synthetic voice (optional)
+        continue-on-error: true
+        run: |
+          python -m pip install sherpa-onnx==1.13.2
+          curl -fL --retry 2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-mimic3-ko_KO-kss_low.tar.bz2 -o /tmp/tts.tar.bz2
+          tar -xf /tmp/tts.tar.bz2 -C /tmp
+          python scripts/voice-lab/prepare.py build/voice-lab --mc "$(sed -n 's/^minecraft_version=//p' gradle.properties)" --engine mimic --tts-dir /tmp/vits-mimic3-ko_KO-kss_low --append
       - name: Korean Zipformer screening
         continue-on-error: true
         run: |

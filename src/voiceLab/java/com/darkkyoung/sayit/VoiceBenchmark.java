@@ -8,8 +8,8 @@ import javax.sound.sampled.AudioSystem;
 /** Replays PCM through the actual Vosk decoder, dictionary, endpoint and SenseVoice clipper.
  *  This tool never instantiates a Minecraft world or sends a deletion packet. */
 public final class VoiceBenchmark {
-    record Clip(String file,String spoken,String expected,String category,String variant,double end_ms){}
-    record Row(String engine,String file,String category,String spoken,String expected,String raw,
+    record Clip(String file,String spoken,String expected,String category,String variant,String source,double end_ms){}
+    record Row(String engine,String file,String source,String category,String spoken,String expected,String raw,
                int expected_ids,int actual_ids,String outcome,double decision_ms,double cpu_ms){}
     record Zip(String engine,String file,String raw,double cpu_ms,double endpoint_ms){}
     record Result(Set<String> ids,String raw,double endpoint,double cpu){}
@@ -86,7 +86,7 @@ public final class VoiceBenchmark {
         else if(result.ids().isEmpty())outcome="miss";
         else if(!expected.containsAll(result.ids()))outcome="wrong-target";
         else outcome="partial";
-        return new Row(engine,clip.file(),clip.category(),clip.spoken(),clip.expected(),result.raw(),
+        return new Row(engine,clip.file(),clip.source(),clip.category(),clip.spoken(),clip.expected(),result.raw(),
             expected.size(),result.ids().size(),outcome,Double.isFinite(result.endpoint())?result.endpoint():-999,result.cpu());
     }
     public static void main(String[] args)throws Exception{
@@ -116,15 +116,16 @@ public final class VoiceBenchmark {
             }
         }
         Files.writeString(root.resolve("report.json"),GSON.toJson(rows));
-        for(String engine:rows.stream().map(Row::engine).distinct().toList()){
-            var r=rows.stream().filter(x->x.engine().equals(engine)).toList();
+        for(String engine:rows.stream().map(Row::engine).distinct().toList())
+          for(String source:rows.stream().map(Row::source).distinct().toList()){
+            var r=rows.stream().filter(x->x.engine().equals(engine)&&x.source().equals(source)).toList();
             long total=r.stream().filter(x->x.category().equals("short")&&!x.outcome().equals("unsupported-gold")).count();
             long good=r.stream().filter(x->x.category().equals("short")&&x.outcome().equals("correct")).count();
             long wrong=r.stream().filter(x->x.outcome().equals("wrong-target")).count();
             var lat=r.stream().filter(x->x.outcome().equals("correct")&&x.decision_ms()!=-999).mapToDouble(Row::decision_ms).sorted().toArray();
             double p95=lat.length==0?-1:lat[(int)Math.ceil(lat.length*.95)-1];
-            System.out.printf(Locale.ROOT,"VOICE-LAB %s short=%d/%d wrong=%d/%d p95-decision-ms=%.1f mean-cpu-ms=%.1f%n",
-                engine,good,total,wrong,r.size(),p95,r.stream().mapToDouble(Row::cpu_ms).average().orElse(0));
+            System.out.printf(Locale.ROOT,"VOICE-LAB %s/%s short=%d/%d wrong=%d/%d p95-decision-ms=%.1f mean-cpu-ms=%.1f%n",
+                engine,source,good,total,wrong,r.size(),p95,r.stream().mapToDouble(Row::cpu_ms).average().orElse(0));
         }
     }
 }

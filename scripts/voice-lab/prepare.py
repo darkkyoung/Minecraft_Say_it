@@ -36,10 +36,12 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("root", type=pathlib.Path)
     p.add_argument("--mc", required=True)
-    p.add_argument("--engine", choices=["mms","espeak"], default="espeak")
+    p.add_argument("--engine", choices=["mms","espeak","mimic"], default="espeak")
+    p.add_argument("--tts-dir",type=pathlib.Path)
+    p.add_argument("--append",action="store_true")
     o=p.parse_args(); root=o.root
     root.mkdir(parents=True,exist_ok=True)
-    translations(root,o.mc)
+    if not (root/"ko_kr.json").exists():translations(root,o.mc)
     if o.engine=="mms":
         import torch
         from transformers import AutoTokenizer,VitsModel
@@ -52,6 +54,18 @@ def main():
             with torch.no_grad():
                 a=model(**tokenizer(text,return_tensors="pt")).waveform[0].numpy()
             return a,model.config.sampling_rate
+    elif o.engine=="mimic":
+        import sherpa_onnx
+        d=o.tts_dir
+        if d is None:raise ValueError("--tts-dir required")
+        v=sherpa_onnx.OfflineTtsVitsModelConfig(
+            model=str(d/"ko_KO-kss_low.onnx"),tokens=str(d/"tokens.txt"),data_dir=str(d/"espeak-ng-data"))
+        config=sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(vits=v,num_threads=2,debug=False))
+        if not config.validate():raise RuntimeError("Invalid Korean Mimic3 TTS model")
+        tts=sherpa_onnx.OfflineTts(config)
+        def synth(text):
+            audio=tts.generate(text,sid=0,speed=1.0)
+            return np.asarray(audio.samples,dtype=np.float32),audio.sample_rate
     else:
         print(subprocess.check_output(["espeak-ng","--version"],text=True),flush=True)
         def synth(text):
@@ -61,7 +75,7 @@ def main():
                 with wave.open(str(path),"rb") as f:
                     return np.frombuffer(f.readframes(f.getnframes()),dtype="<i2").astype(np.float32)/32768, f.getframerate()
     rng=np.random.default_rng(412)
-    rows=[]
+    rows=json.loads((root/"samples.json").read_text()) if o.append else []
     def write(spoken,expected,audio,variant,category):
         audio=np.asarray(audio,dtype=np.float32)
         first=2400
@@ -89,5 +103,5 @@ def main():
     click=np.zeros(4800);click[1200:1240]=.4
     write("","",click,"click","negative")
     (root/"samples.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding="utf-8")
-    print("Prepared",len(rows),"clips; one synthetic speaker, two conditions")
+    print("Prepared",len(rows),"total clips; synthetic engine:",o.engine,"two conditions")
 if __name__=="__main__": main()
