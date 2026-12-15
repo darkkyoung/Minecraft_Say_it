@@ -57,7 +57,9 @@ public class SayItClientTest implements FabricClientGameTest {
             var before=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
             int dx=i<HudOptions.INFO_COUNT?40:i==HudOptions.MIC?-70:i==HudOptions.EDIT?-30:-40;
             int dy=i<HudOptions.INFO_COUNT?0:i==HudOptions.MIC?-22:i==HudOptions.EDIT?-45:40;
-            drag(context,sx,sy,before.x()+4,before.y()+4,before.x()+4+dx,before.y()+4+dy);
+            int hitX=i<HudOptions.INFO_COUNT?4:8;
+            int hitY=i<HudOptions.INFO_COUNT?4:i==HudOptions.METER?18:12;
+            drag(context,sx,sy,before.x()+hitX,before.y()+hitY,before.x()+hitX+dx,before.y()+hitY+dy);
             int selected=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).selectedTarget());
             var moved=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
             if(selected!=i || Math.abs(moved.x()-before.x())<20)
