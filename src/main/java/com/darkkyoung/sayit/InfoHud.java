@@ -15,7 +15,7 @@ final class InfoHud {
     String value(Minecraft mc,int i,boolean preview){
         if(mc.player==null||mc.level==null) return HudOptions.NAMES[i];
         return switch(i){
-            case 0 -> (Math.floorDiv(mc.level.getDayTime(),24000)+1)+"일차";
+            case 0 -> (Math.floorDiv(mc.level.getOverworldClockTime(),24000)+1)+"일차";
             case 1 -> {long seconds=ticks/20;yield String.format(java.util.Locale.ROOT,"%02d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60);}
             case 2 -> {var p=mc.player.blockPosition();yield "좌표  "+p.getX()+" / "+p.getY()+" / "+p.getZ();}
             default -> {var key=mc.level.getBiome(mc.player.blockPosition()).unwrapKey();

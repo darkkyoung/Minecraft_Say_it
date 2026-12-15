@@ -115,7 +115,7 @@ public final class SayIt implements ModInitializer {
                 }
             }
             Set<Item> removedItems=items.isEmpty()?Set.of():eraseItems(p,items);
-            if (!removedItems.isEmpty() || !blocks.isEmpty()) groups.add(new Group(match.label(),blocks,removedItems));
+            if (!items.isEmpty() || !blocks.isEmpty()) groups.add(new Group(match.label(),blocks,removedItems));
         }
         if (groups.stream().anyMatch(g->!g.removedItems().isEmpty())) p.inventoryMenu.broadcastChanges();
         if (!groups.isEmpty()) start(p,s,groups);
@@ -156,15 +156,16 @@ public final class SayIt implements ModInitializer {
         var keys=new TreeSet<String>();
         for(Block block:removed) keys.add(reportKey(block));
         for(var group:groups) for(Item item:group.removedItems()) keys.add(item.getDescriptionId());
-        if(keys.isEmpty()) return;
-        var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
-        boolean first=true;
-        for(String key:keys){
-            if(!first) message.append(", ");
-            message.append(Component.translatable(key));
-            first=false;
+        if(!keys.isEmpty()) {
+            var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
+            boolean first=true;
+            for(String key:keys){
+                if(!first) message.append(", ");
+                message.append(Component.translatable(key));
+                first=false;
+            }
+            p.sendSystemMessage(message.append(" 삭제됨"));
         }
-        p.sendSystemMessage(message.append(" 삭제됨"));
         if(ServerPlayNetworking.canSend(p,GuideResult.TYPE)) {
             var words=groups.stream().map(Group::label).filter(v->!v.isBlank()).distinct().limit(8).toList();
             if(!words.isEmpty()) {

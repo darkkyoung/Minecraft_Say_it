@@ -69,7 +69,7 @@ final class VoiceHud {
                 if(!result.isEmpty()) result.append(", ");
                 result.append(net.minecraft.network.chat.Component.translatable(key).getString());
             }
-            String first="인식: "+guideWords, second="삭제: "+result;
+            String first="인식 단어: "+guideWords, second="삭제: "+(result.isEmpty()?"없음":result);
             while(first.length()>1 && mc.font.width(first)>width-32) first=first.substring(0,first.length()-1);
             while(second.length()>1 && mc.font.width(second)>width-32) second=second.substring(0,second.length()-1);
             int w=Math.max(mc.font.width(first),mc.font.width(second))+10;

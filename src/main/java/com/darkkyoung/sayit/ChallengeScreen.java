@@ -154,7 +154,7 @@ final class ChallengeScreen extends Screen {
             line(g,179,"시작 시 인벤토리 초기화",WHITE);
             line(g,190,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
             line(g,207,"시작 시 시간 초기화",WHITE);
-            line(g,218,draft.resetTime?"월드 시간을 첫날 아침으로 변경":"현재 월드 시간 유지",draft.resetTime?0xffff9379:MINT);
+            line(g,218,draft.resetTime?"월드 시간 초기화 (모든 플레이어에 적용)":"현재 월드 시간 유지",draft.resetTime?0xffff9379:MINT);
         } else {
             line(g,112,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
             line(g,130,"삭제 대상: "+target(),WHITE);
