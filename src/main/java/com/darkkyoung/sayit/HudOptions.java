@@ -31,7 +31,7 @@ final class HudOptions {
         }
         return placement[i].box(width,height,baseW,baseH);
     }
-    void setPlacement(int i,HudPlacement value){placement[i]=value;legacy[i]=false;}
+    void setPlacement(int i,HudPlacement value){placement[i]=value;if(i<legacy.length)legacy[i]=false;}
     final boolean[] legacy=new boolean[INFO_COUNT];
     final boolean[] visible={true,true,true,true};
     final HudPlacement[] placement=DEFAULT.clone();

@@ -20,6 +20,10 @@ class HudPlacementTest {
         assertEquals(old.x(),visible.x(),1);assertEquals(old.y(),visible.y(),1);
         options.setPlacement(2,options.placement[2].at(100,100,800,500,68,12));
         assertFalse(options.legacy[2]);
+        for(int i=HudOptions.MIC;i<HudOptions.TARGETS;i++){
+            options.setPlacement(i,new HudPlacement(0.4,0.5,1.1,true));
+            assertEquals(1.1,options.placement[i].scale());
+        }
     }
     @Test void dragSnapsNearEdgesAndCenter(){
         var p=new HudPlacement(0,0,1,true);
