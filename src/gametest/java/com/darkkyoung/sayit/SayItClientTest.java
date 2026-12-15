@@ -52,6 +52,10 @@ public class SayItClientTest implements FabricClientGameTest {
         double sx=context.computeOnClient(c->c.getWindow().getScreenWidth()/(double)c.getWindow().getGuiScaledWidth());
         double sy=context.computeOnClient(c->c.getWindow().getScreenHeight()/(double)c.getWindow().getGuiScaledHeight());
         context.takeScreenshot("sayit-editor-before-drag");
+        var persistedBefore=context.computeOnClient(c->{
+            var loaded=new HudOptions();loaded.load();return loaded.placement.clone();
+        });
+        boolean originalGuide=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).guideEnabled());
         for(int i=0;i<HudOptions.TARGETS;i++){
             final int target=i;
             var before=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).box(target));
@@ -74,22 +78,45 @@ public class SayItClientTest implements FabricClientGameTest {
             for(int i=0;i<all.length;i++)all[i]=screen.placement(i);return all;
         });
         context.takeScreenshot("sayit-editor-after-drag");
-        context.clickScreenButton("저장");context.waitForScreen(HudSettingsScreen.class);
-        context.clickScreenButton("UI 위치 및 크기 편집");context.waitForScreen(HudEditorScreen.class);
+        context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
+        context.takeScreenshot("sayit-ingame-settings-popup");
+        context.clickScreenButton("인식·삭제 안내");context.clickScreenButton("완료");
+        context.waitForScreen(HudEditorScreen.class);
+        context.runOnClient(c->{
+            var screen=(HudEditorScreen)c.gui.screen();
+            if(screen.guideEnabled()==originalGuide)throw new AssertionError("Guide toggle was not applied to draft");
+            var loaded=new HudOptions();loaded.load();
+            for(int i=0;i<persistedBefore.length;i++)if(!persistedBefore[i].equals(loaded.placement[i]))
+                throw new AssertionError("Opening display settings saved uncommitted position: "+HudOptions.NAMES[i]);
+            if(loaded.guide!=originalGuide)throw new AssertionError("Opening display settings saved uncommitted guide choice");
+        });
+        context.clickScreenButton("저장");context.waitFor(c->c.gui.screen()==null);
+        context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
+        context.waitForScreen(HudEditorScreen.class);
         context.runOnClient(c->{var screen=(HudEditorScreen)c.gui.screen();
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
                 throw new AssertionError("HUD placement did not persist: "+HudOptions.NAMES[i]);
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(loaded.placement[i]))
                 throw new AssertionError("HUD placement did not survive file reload: "+HudOptions.NAMES[i]);
+            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide)
+                throw new AssertionError("Saved guide setting did not persist");
         });
-        context.clickScreenButton("기본값");context.clickScreenButton("취소");context.waitForScreen(HudSettingsScreen.class);
-        context.clickScreenButton("UI 위치 및 크기 편집");context.waitForScreen(HudEditorScreen.class);
+        context.clickScreenButton("기본값");
+        context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
+        context.clickScreenButton("인식·삭제 안내");context.clickScreenButton("완료");
+        context.waitForScreen(HudEditorScreen.class);
+        context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
+        context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
+        context.waitForScreen(HudEditorScreen.class);
         context.runOnClient(c->{var screen=(HudEditorScreen)c.gui.screen();
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
                 throw new AssertionError("Cancel changed "+HudOptions.NAMES[i]);
+            var loaded=new HudOptions();loaded.load();
+            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide)
+                throw new AssertionError("Cancel changed guide setting");
         });
-        context.clickScreenButton("취소");context.waitForScreen(HudSettingsScreen.class);
+        context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
     }
     public void runTest(ClientGameTestContext context) {
         try (var icon=SayItClientTest.class.getResourceAsStream("/assets/sayit/textures/gui/sprites/hud_move.png")) {
@@ -236,19 +263,8 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             context.takeScreenshot("sayit-ingame-ui-shortcut");
             context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
-            context.waitForScreen(HudSettingsScreen.class);
-            context.takeScreenshot("sayit-ingame-settings-popup");
-            for(String label:List.of("인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집")){
-                context.runOnClient(mc->{
-                    var button=mc.gui.screen().children().stream()
-                        .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
-                        .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
-                    button.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
-                });
-                context.waitTicks(2);
-            }
+            context.waitForScreen(HudEditorScreen.class);
             exerciseHudEditor(context);
-            context.clickScreenButton("완료");
             context.waitFor(mc->mc.gui.screen()==null);
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
