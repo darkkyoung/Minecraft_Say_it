@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
-    private record Group(Set<Block> blocks,Set<Item> removedItems) {}
+    private record Group(String label,Set<Block> blocks,Set<Item> removedItems) {}
     private record Job(Sweep sweep,List<Group> groups) {}
     private final Map<UUID,Job> jobs = new LinkedHashMap<>();
     private final Map<UUID,ArrayDeque<Job>> pending=new HashMap<>();
@@ -35,6 +35,7 @@ public final class SayIt implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(VoiceRequest.TYPE,VoiceRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SessionState.TYPE,SessionState.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GuideResult.TYPE,GuideResult.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(request,ctx)->{
             if(request.id().startsWith("!")) action(ctx.player(),request.id().substring(1));
             else submit(ctx.player(),request.id());
@@ -92,7 +93,7 @@ public final class SayIt implements ModInitializer {
         Session s=permit(p);
         if (s==null || !s.target.blocks()) return;
         Block block=resolve(key,s.protect);
-        if (block!=null) start(p,s,List.of(new Group(Set.of(block),Set.of())));
+        if (block!=null) start(p,s,List.of(new Group("",Set.of(block),Set.of())));
     }
 
     private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
@@ -114,7 +115,7 @@ public final class SayIt implements ModInitializer {
                 }
             }
             Set<Item> removedItems=items.isEmpty()?Set.of():eraseItems(p,items);
-            if (!removedItems.isEmpty() || !blocks.isEmpty()) groups.add(new Group(blocks,removedItems));
+            if (!removedItems.isEmpty() || !blocks.isEmpty()) groups.add(new Group(match.label(),blocks,removedItems));
         }
         if (groups.stream().anyMatch(g->!g.removedItems().isEmpty())) p.inventoryMenu.broadcastChanges();
         if (!groups.isEmpty()) start(p,s,groups);
@@ -164,6 +165,16 @@ public final class SayIt implements ModInitializer {
             first=false;
         }
         p.sendSystemMessage(message.append(" 삭제됨"));
+        if(ServerPlayNetworking.canSend(p,GuideResult.TYPE)) {
+            var words=groups.stream().map(Group::label).filter(v->!v.isBlank()).distinct().limit(8).toList();
+            if(!words.isEmpty()) {
+                String recognized=String.join(", ",words);
+                String result=String.join("\n",keys.stream().limit(40).toList());
+                if(recognized.length()>1024) recognized=recognized.substring(0,1024);
+                if(result.length()>4096) result=result.substring(0,4096);
+                ServerPlayNetworking.send(p,new GuideResult(recognized,result));
+            }
+        }
     }
 
     private void start(ServerPlayer p,Session s,List<Group> groups) {

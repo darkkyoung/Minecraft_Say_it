@@ -7,6 +7,10 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 final class VoiceHud {
     private final Microphone mic;
     boolean running;
+    boolean guideEnabled=true;
+    private String guideWords="", guideResult="";
+    private long guideUntil;
+    void guide(String words,String result) { guideWords=words; guideResult=result; guideUntil=System.nanoTime()+5_000_000_000L; }
     net.minecraft.client.KeyMapping toggle;
 
     private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
@@ -58,6 +62,22 @@ final class VoiceHud {
         if(raw.length()>0 && mic.mode()==Microphone.Mode.TEST)label=mic.testLabel()+" · "+label;
         while(label.length()>1 && mc.font.width(label)>width-24)
             label=label.substring(0,label.length()-1);
+        if(guideEnabled && running && System.nanoTime()<guideUntil){
+            var result=new StringBuilder();
+            for(String key:guideResult.split("\n")) {
+                if(key.isBlank()) continue;
+                if(!result.isEmpty()) result.append(", ");
+                result.append(net.minecraft.network.chat.Component.translatable(key).getString());
+            }
+            String first="인식: "+guideWords, second="삭제: "+result;
+            while(first.length()>1 && mc.font.width(first)>width-32) first=first.substring(0,first.length()-1);
+            while(second.length()>1 && mc.font.width(second)>width-32) second=second.substring(0,second.length()-1);
+            int w=Math.max(mc.font.width(first),mc.font.width(second))+10;
+            int gx=(width-w)/2;
+            g.fill(gx,y-41,gx+w,y-16,0xD0121215);
+            g.text(mc.font,first,gx+5,y-38,0xff79ffcc,true);
+            g.text(mc.font,second,gx+5,y-27,0xffffffff,true);
+        }
         int tw=mc.font.width(label);
         g.fill((width-tw)/2-4,y-14,(width+tw)/2+4,y-2,0xA0121215);
         g.text(mc.font,label,(width-tw)/2,y-12,mic.finalized()?0xFFFFC34D:mic.rejected()?0xFFFF7777:0xFFF2F2F2,true);

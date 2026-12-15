@@ -22,6 +22,19 @@ jobs:
         with:
           gradle-version: '9.8.0'
       - run: gradle build --no-daemon --stacktrace
+      - name: Diagnose Minecraft clock API
+        if: failure()
+        run: |
+          find ~/.gradle/caches -name '*.jar' | while read jar; do
+            if unzip -l "$jar" 2>/dev/null | grep -q 'net/minecraft/server/level/ServerLevel.class'; then
+              echo "MINECRAFT JAR: $jar"
+              for cls in net.minecraft.server.level.ServerLevel net.minecraft.world.level.Level net.minecraft.client.multiplayer.ClientLevel net.minecraft.server.MinecraftServer net.minecraft.server.level.ServerLevelData net.minecraft.world.level.storage.ServerLevelData; do
+                echo "API $cls"
+                javap -classpath "$jar" "$cls" 2>/dev/null | grep -iE 'time|clock' || true
+              done
+              unzip -l "$jar" | grep -i 'clock.*class' | head -100 || true
+            fi
+          done
       - name: Prepare Mesa CPU graphics
         run: |
           sudo apt-get update -qq

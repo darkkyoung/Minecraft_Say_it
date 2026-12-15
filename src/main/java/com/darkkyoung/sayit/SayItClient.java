@@ -26,20 +26,29 @@ public final class SayItClient implements ClientModInitializer {
     private String pendingScreen;
     private boolean running, hold, wantAssist;
     private final VoiceHud voiceHud=new VoiceHud(mic);
+    private final HudOptions hudOptions=new HudOptions();
+    private final InfoHud infoHud=new InfoHud(hudOptions);
 
     private java.nio.file.Path voiceConfig() { return FabricLoader.getInstance().getConfigDir().resolve("sayit"); }
 
     public void onInitializeClient() {
+        hudOptions.load();
         wantAssist=VoicePreference.load(voiceConfig(),SenseVoiceAssist.supported());
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
             Identifier.fromNamespaceAndPath("sayit","voice"),voiceHud::render);
+        net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
+            Identifier.fromNamespaceAndPath("sayit","info"),infoHud::render);
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
         var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
         voiceHud.toggle=toggle;
+        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->voiceHud.guide(payload.words(),payload.keys()));
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
             if(state.startsWith("menu/")){pendingScreen=state;return;}
+            boolean wasRunning=running;
             running=state.startsWith("running-");
+            if(running&&!wasRunning)infoHud.begin();
+            else if(!running)infoHud.stop();
             voiceHud.running=running;
             hold=state.startsWith("running-hold");
             if(!running) mic.stop();
@@ -68,7 +77,7 @@ public final class SayItClient implements ClientModInitializer {
                         .then(literal("hybrid").executes(c->selectVoice(true)))))
                 .then(literal("delete").then(argument("block",StringArgument.greedyString())
                     .executes(c->erase(StringArgument.getString(c,"block")))))));
-        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; pendingScreen=null; target=Session.Target.BLOCKS; voiceHud.running=false; running=false; hold=false;});
+        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; pendingScreen=null; target=Session.Target.BLOCKS; voiceHud.running=false; infoHud.stop(); running=false; hold=false;});
         ClientTickEvents.END_CLIENT_TICK.register(game->{
             if (game.player==null || game.level==null) {
                 if (mic.mode()!=Microphone.Mode.OFF) mic.stop();
@@ -76,9 +85,11 @@ public final class SayItClient implements ClientModInitializer {
             }
             if(pendingScreen!=null && (game.gui.screen()==null || game.gui.screen() instanceof ChallengeScreen)){
                 game.gui.setScreen(new ChallengeScreen(pendingScreen,this::session,
-                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString()));
+                        toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString(),hudOptions,infoHud));
                 pendingScreen=null;
             }
+            voiceHud.guideEnabled=hudOptions.guide;
+            infoHud.tick(game.isPaused());
             boolean personal=running && target.items() && game.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen;
             boolean pause=game.isPaused() || !game.isWindowActive() || (game.gui.screen()!=null && !personal);
             boolean held=push.isDown();
