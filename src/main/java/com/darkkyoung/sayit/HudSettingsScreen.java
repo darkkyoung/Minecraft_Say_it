@@ -20,6 +20,14 @@ final class HudSettingsScreen extends Screen {
         button(y+115,"UI 위치 및 크기 편집",()->minecraft.gui.setScreen(new HudEditorScreen(this,options,hud)));
         button(y+138,"완료",this::onClose);
     }
-    @Override public void extractBackground(GuiGraphicsExtractor g){g.fill(0,0,width,height,0xaa09151a);g.text(font,saveError?"설정 저장 실패":"화면 설정",width/2-100,height/2-94,0xff79f1d0,true);}
+    @Override public void extractBackground(GuiGraphicsExtractor g){
+        int x=width/2-112,y=height/2-105;
+        g.fill(0,0,width,height,0x60030911);
+        g.fill(x-3,y-1,x+227,y+198,0x66000000);
+        g.fill(x,y,x+224,y+194,0xff345158);
+        g.fill(x+1,y+1,x+223,y+193,0xff101c24);
+        g.fill(x+1,y+1,x+223,y+24,0xff1a3034);
+        g.text(font,saveError?"설정 저장 실패":"§l화면 설정",x+12,y+8,saveError?0xffff9379:0xff79f1d0,true);
+    }
     @Override public void onClose(){if(options.save())minecraft.gui.setScreen(parent);else saveError=true;}
 }
