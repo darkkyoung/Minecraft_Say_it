@@ -274,6 +274,16 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitForScreen(HudEditorScreen.class);
             exerciseHudEditor(context);
             context.waitFor(mc->mc.gui.screen()==null);
+            // The editor persistence test toggles the guide off. Restore it before
+            // exercising the actual server result popup, without changing player defaults.
+            context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
+            context.waitForScreen(HudEditorScreen.class);
+            if(!context.computeOnClient(mc->((HudEditorScreen)mc.gui.screen()).guideEnabled())){
+                context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
+                pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
+                context.waitForScreen(HudEditorScreen.class);
+            }
+            context.clickScreenButton("저장");context.waitFor(mc->mc.gui.screen()==null);
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
                     throw new AssertionError("deleted before explicit start");
