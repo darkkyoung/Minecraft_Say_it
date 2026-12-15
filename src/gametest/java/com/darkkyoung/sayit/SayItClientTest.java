@@ -133,6 +133,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var player=server.getPlayerList().getPlayers().getFirst();
                 var clocks=server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK);
                 server.clockManager().setTotalTicks(clocks.getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD),42000L);
+                server.forceGameTimeSynchronization();
                 var pos=player.blockPosition().offset(3,4,1);
                 at.set(pos);
                 player.getInventory().setItem(0,new ItemStack(Items.DIAMOND,5));
@@ -147,6 +148,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 player.level().setBlock(player.blockPosition().offset(20,4,1),Blocks.IRON_ORE.defaultBlockState(),3);
             });
             context.waitFor(mc->mc.level.getBlockState(at.get()).getBlock()==Blocks.IRON_ORE);
+            context.waitFor(mc->mc.level.getOverworldClockTime()>=42000);
             context.runOnClient(mc->ClientPlayNetworking.send(new Request("minecraft:iron_ore")));
             context.waitTicks(10);
             context.runOnClient(mc->mc.player.connection.sendCommand("sayit session setup"));
@@ -162,6 +164,7 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("countdown must use adventure mode");
             });
             context.waitTicks(70);
+            context.waitFor(mc->mc.level.getOverworldClockTime()<1000);
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
                 if(player.level().getOverworldClockTime()>1000) throw new AssertionError("world time was not reset at start");
