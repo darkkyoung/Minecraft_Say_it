@@ -156,9 +156,9 @@ final class ChallengeScreen extends Screen {
             line(g,207,"시작 시 시간 초기화",WHITE);
             line(g,218,draft.resetTime?"월드 시간 초기화 (모든 플레이어에 적용)":"현재 월드 시간 유지",draft.resetTime?0xffff9379:MINT);
         } else {
-            line(g,112,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
-            line(g,130,"삭제 대상: "+target(),WHITE);
-            line(g,145,draft.hold?push+" 누르는 동안":"상시 인식",WHITE);
+            line(g,100,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
+            line(g,113,"삭제 대상: "+target(),WHITE);
+            line(g,125,draft.hold?push+" 누르는 동안":"상시 인식",WHITE);
         }
     }
 }

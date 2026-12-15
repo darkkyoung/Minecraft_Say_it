@@ -45,7 +45,7 @@ public class SayItClientTest implements FabricClientGameTest {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
-            for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
+            for(String label:List.of("게임 시작","모드 설정","아이템","화면 설정 및 UI 편집","인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집","취소","완료","이전","이전")){
                 context.runOnClient(mc->{
                     var screen=mc.gui.screen();
                     var button=screen.children().stream()
@@ -387,16 +387,19 @@ public class SayItClientTest implements FabricClientGameTest {
             for(String mode:List.of("items","both")){
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
+                    var clocks=server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK);
+                    server.clockManager().setTotalTicks(clocks.getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD),42000L);
                     p.getInventory().setItem(2,new ItemStack(Items.DIAMOND,7));
                     p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));
                 });
                 context.runOnClient(mc->{
-                    for(String key:List.of("stop","setup",mode,"clear-off","confirm"))
+                    for(String key:List.of("stop","setup",mode,"clear-off","time-off","confirm"))
                         ClientPlayNetworking.send(new Request("!"+key));
                 });
                 context.waitTicks(75);
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
+                    if(p.level().getOverworldClockTime()<42000) throw new AssertionError("time-off must preserve the world time");
                     if(p.getInventory().getItem(2).getCount()!=7 || !p.getItemBySlot(EquipmentSlot.HEAD).is(Items.DIAMOND_HELMET))
                         throw new AssertionError("clear-off must keep inventory and armor");
                     p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,12));
