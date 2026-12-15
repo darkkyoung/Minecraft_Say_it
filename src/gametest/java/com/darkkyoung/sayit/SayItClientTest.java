@@ -47,6 +47,15 @@ public class SayItClientTest implements FabricClientGameTest {
         input.setCursorPos(toX*sx,toY*sy);context.waitTicks(2);
         input.releaseMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);context.waitTick();
     }
+    private static void pressContaining(ClientGameTestContext context,String label){
+        context.runOnClient(mc->{
+            var button=mc.gui.screen().children().stream()
+                .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
+                .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+            button.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+        });
+        context.waitTicks(2);
+    }
     private static void exerciseHudEditor(ClientGameTestContext context){
         context.waitForScreen(HudEditorScreen.class);
         double sx=context.computeOnClient(c->c.getWindow().getScreenWidth()/(double)c.getWindow().getGuiScaledWidth());
@@ -80,7 +89,7 @@ public class SayItClientTest implements FabricClientGameTest {
         context.takeScreenshot("sayit-editor-after-drag");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
         context.takeScreenshot("sayit-ingame-settings-popup");
-        context.clickScreenButton("인식·삭제 안내");context.clickScreenButton("완료");
+        pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.runOnClient(c->{
             var screen=(HudEditorScreen)c.gui.screen();
@@ -104,7 +113,7 @@ public class SayItClientTest implements FabricClientGameTest {
         });
         context.clickScreenButton("기본값");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
-        context.clickScreenButton("인식·삭제 안내");context.clickScreenButton("완료");
+        pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
         context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
