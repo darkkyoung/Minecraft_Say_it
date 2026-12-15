@@ -14,7 +14,7 @@ final class VoiceHud {
     private long guideUntil;
     void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; guideUntil=System.nanoTime()+5_000_000_000L; }
     net.minecraft.client.KeyMapping toggle,editor;
-    private static final Identifier EDIT_ICON=Identifier.fromNamespaceAndPath("sayit","hud_move");
+    private static final Identifier EDIT_ICON=Identifier.fromNamespaceAndPath("sayit","textures/gui/sprites/hud_move.png");
 
     private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
         boolean off=mic.mode()!=Microphone.Mode.LIVE || mic.muted();
@@ -48,7 +48,7 @@ final class VoiceHud {
         g.fill(x+1,y+1,x+21,y+21,0xffdedede);
         g.fill(x+1,y+1,x+20,y+20,0xff545454);
         g.fill(x+3,y+3,x+20,y+20,0xff272930);
-        g.blitSprite(GuiPipeline.TEXTURED,EDIT_ICON,x+3,y+3,16,16);
+        g.blit(GuiPipeline.TEXTURED,EDIT_ICON,x+3,y+3,0,0,16,16,16,16);
         keyLabel(g,mc,editor,x,y);
     }
     VoiceHud(Microphone mic){this.mic=mic;}
