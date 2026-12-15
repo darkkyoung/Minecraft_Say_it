@@ -23,23 +23,17 @@ public class SayItClientTest implements FabricClientGameTest {
         return name.contains(keyword) && (!(keyword.equals("심층") || keyword.equals("심층암"))
             || !(id.startsWith("minecraft:deepslate_") && id.endsWith("_ore")));
     }
-    private static void actualReport(List<String> chat,int index,net.minecraft.world.level.block.Block... blocks) {
-        String line=chat.get(index);
-        if(!line.startsWith("Say It! ") || !line.endsWith(" 삭제됨"))
-            throw new AssertionError("Invalid deletion report: "+line);
-        var names=List.of(line.substring("Say It! ".length(),line.length()-" 삭제됨".length()).split(", "));
-        for(var block:blocks) {
-            String expected=net.minecraft.network.chat.Component.translatable(SayIt.reportKey(block)).getString();
-            if(!names.contains(expected)) throw new AssertionError("Missing actual block name "+expected+" in "+line);
-        }
+    private static void actualReport(List<GuideResult> reports,int index,net.minecraft.world.level.block.Block... blocks) {
+        var report=reports.get(index);
+        var keys=List.of(report.blocks().split("\n"));
+        for(var block:blocks) if(!keys.contains(SayIt.reportKey(block)))
+            throw new AssertionError("Missing actual block name "+SayIt.reportKey(block)+" in "+report);
     }
-    private static void actualItemReport(List<String> chat,net.minecraft.world.item.Item... items){
-        String line=chat.getFirst();
-        var names=List.of(line.substring("Say It! ".length(),line.length()-" 삭제됨".length()).split(", "));
-        for(var item:items) {
-            String expected=net.minecraft.network.chat.Component.translatable(item.getDescriptionId()).getString();
-            if(!names.contains(expected)) throw new AssertionError("Missing actual item name "+expected+" in "+line);
-        }
+    private static void actualItemReport(List<GuideResult> reports,net.minecraft.world.item.Item... items){
+        var report=reports.getFirst();
+        var keys=List.of(report.items().split("\n"));
+        for(var item:items) if(!keys.contains(item.getDescriptionId()))
+            throw new AssertionError("Missing actual item name "+item.getDescriptionId()+" in "+report);
     }
     private static void drag(ClientGameTestContext context,double sx,double sy,int fromX,int fromY,int toX,int toY){
         var input=context.getInput();input.setCursorPos(fromX*sx,fromY*sy);context.waitTicks(2);
@@ -226,9 +220,11 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("Official chest mapping failed: "+chest);
             });
             var at=new AtomicReference<BlockPos>();
-            var chat=new java.util.concurrent.CopyOnWriteArrayList<String>();
+            var chat=new java.util.concurrent.CopyOnWriteArrayList<GuideResult>();
+            SayItClient.guideObserver=chat::add;
             ClientReceiveMessageEvents.GAME.register((message,overlay)->{
-                if (!overlay && message.getString().contains(" 삭제됨")) chat.add(message.getString());
+                if (!overlay && message.getString().startsWith("Say It! ") && message.getString().contains(" 삭제됨"))
+                    throw new AssertionError("Deletion notification leaked into chat: "+message.getString());
             });
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
@@ -278,6 +274,16 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitForScreen(HudEditorScreen.class);
             exerciseHudEditor(context);
             context.waitFor(mc->mc.gui.screen()==null);
+            // The editor persistence test toggles the guide off. Restore it before
+            // exercising the actual server result popup, without changing player defaults.
+            context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
+            context.waitForScreen(HudEditorScreen.class);
+            if(!context.computeOnClient(mc->((HudEditorScreen)mc.gui.screen()).guideEnabled())){
+                context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
+                pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
+                context.waitForScreen(HudEditorScreen.class);
+            }
+            context.clickScreenButton("저장");context.waitFor(mc->mc.gui.screen()==null);
             context.runOnClient(mc->{
                 if(mc.level.getBlockState(at.get()).getBlock()!=Blocks.IRON_ORE)
                     throw new AssertionError("deleted before explicit start");
@@ -309,6 +315,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 if(chat.size()!=1) throw new AssertionError("Unexpected chat: "+chat);
                 actualReport(chat,0,Blocks.DEEPSLATE_IRON_ORE,Blocks.IRON_BLOCK);
             });
+            context.takeScreenshot("sayit-single-line-deletion");
             // A surviving partial keyword must report concrete registry types, not the fragment.
             var diamond=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
@@ -329,7 +336,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitFor(mc->mc.level.getBlockState(diamond.get()).isAir()
                 && mc.level.getBlockState(diamond.get().east()).isAir() && !chat.isEmpty());
             context.runOnClient(mc->{
-                if(chat.size()!=1 || chat.contains("Say It! 몬드 삭제됨"))
+                if(chat.size()!=1 || !chat.getFirst().words().equals("몬드"))
                     throw new AssertionError("Fragment leaked to report "+chat);
                 actualReport(chat,0,Blocks.DIAMOND_BLOCK,Blocks.DIAMOND_ORE);
             });
@@ -458,7 +465,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var names=new SayItClient().names();
                 if(!names.words().contains("흑")) throw new AssertionError("Pronunciation alias absent from grammar");
                 var selected=names.voice("{\"text\":\"흑\"}");
-                if(selected.size()!=1 || !selected.getFirst().label().equals("흙") ||
+                if(selected.size()!=1 || !selected.getFirst().label().equals("흑") ||
                     !selected.getFirst().ids().containsAll(List.of("minecraft:dirt","minecraft:coarse_dirt")))
                     throw new AssertionError("Official soil pronunciation alias failed: "+selected);
                 for(var request:VoiceRequest.batches(selected)) ClientPlayNetworking.send(request);

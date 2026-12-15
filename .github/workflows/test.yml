@@ -22,6 +22,12 @@ jobs:
         with:
           gradle-version: '9.8.0'
       - run: gradle build --no-daemon --stacktrace
+      - name: Upload test mod (manual testing only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayit-preview-mod
+          path: build/libs/*.jar
+          retention-days: 14
       - name: Prepare Mesa CPU graphics
         run: |
           sudo apt-get update -qq

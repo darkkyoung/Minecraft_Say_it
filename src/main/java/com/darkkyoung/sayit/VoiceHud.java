@@ -13,7 +13,9 @@ final class VoiceHud {
     boolean guideEnabled=true;
     private String guideWords="", guideBlocks="", guideItems="";
     private long guideUntil;
-    void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; guideUntil=System.nanoTime()+5_000_000_000L; }
+    private GuideLine cachedGuide;
+    private record GuideLine(int available,String prefix,String middle,String suffix,int width,boolean removed){}
+    void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; cachedGuide=null; guideUntil=System.nanoTime()+5_000_000_000L; }
     net.minecraft.client.KeyMapping toggle,editor;
     private static final Identifier EDIT_ICON=Identifier.fromNamespaceAndPath("sayit","textures/gui/sprites/hud_move.png");
 
@@ -53,32 +55,40 @@ final class VoiceHud {
         keyLabel(g,mc,editor,x,y);
     }
     VoiceHud(Microphone mic,HudOptions options){this.mic=mic;this.options=options;}
-    private String translateKeys(String keys){
-        var result=new StringBuilder();
-        for(String key:keys.split("\n")){
-            if(key.isBlank())continue;
-            if(!result.isEmpty())result.append(", ");
-            result.append(net.minecraft.network.chat.Component.translatable(key).getString());
-        }
-        return result.toString();
+    private static String deletedNames(String blocks,String items){
+        var names=new java.util.LinkedHashSet<String>();
+        for(String key:(blocks+"\n"+items).split("\n"))
+            if(!key.isBlank()) names.add(net.minecraft.network.chat.Component.translatable(key).getString());
+        return String.join(", ",names);
     }
-    private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int width,int center,int y){
+    private static String fit(Minecraft mc,String text,int available) {
+        if(mc.font.width(text)<=available)return text;
+        if(mc.font.width("…")>available)return "";
+        while(!text.isEmpty() && mc.font.width(text+"…")>available)
+            text=text.substring(0,text.offsetByCodePoints(text.length(),-1));
+        return text+"…";
+    }
+    private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int left,int right,int center,int y){
         if(!guideEnabled || !running || System.nanoTime()>=guideUntil)return;
-        String blocks=translateKeys(guideBlocks),items=translateKeys(guideItems);
-        var lines=new java.util.ArrayList<String>();
-        lines.add("인식 단어: "+guideWords);
-        if(!blocks.isEmpty())lines.add("블록 삭제: "+blocks);
-        if(!items.isEmpty())lines.add("아이템 삭제: "+items);
-        if(lines.size()==1)lines.add("삭제: 없음");
-        int w=0;
-        for(int i=0;i<lines.size();i++){
-            String line=lines.get(i);
-            while(line.length()>1 && mc.font.width(line)>width-32)line=line.substring(0,line.length()-1);
-            lines.set(i,line);w=Math.max(w,mc.font.width(line));
+        int available=right-left-10;
+        if(cachedGuide==null || cachedGuide.available()!=available){
+            String names=deletedNames(guideBlocks,guideItems);
+            String suffix=names.isEmpty()?"삭제 대상 없음":" 삭제";
+            int suffixWidth=mc.font.width(suffix);
+            if(available<suffixWidth)return;
+            String prefix=guideWords.isBlank()?"":"["+fit(mc,guideWords,Math.max(0,(available-suffixWidth)/2-mc.font.width("[] ")))+"] ";
+            if(mc.font.width(prefix)+suffixWidth>available)prefix="";
+            String middle=fit(mc,names,Math.max(0,available-mc.font.width(prefix)-suffixWidth));
+            int w=mc.font.width(prefix)+mc.font.width(middle)+suffixWidth+10;
+            cachedGuide=new GuideLine(available,prefix,middle,suffix,w,!names.isEmpty());
         }
-        w+=10;int gx=center-w/2,top=y-19-lines.size()*11;
-        g.fill(gx,top-2,gx+w,y-16,0xD0121215);
-        for(int i=0;i<lines.size();i++)g.text(mc.font,lines.get(i),gx+5,top+i*11,i==0?0xff79ffcc:0xffffffff,true);
+        var line=cachedGuide;
+        int gx=Math.max(left,Math.min(right-line.width(),center-line.width()/2)),top=y-30;
+        g.fill(gx,top-2,gx+line.width(),top+11,0xD0121215);
+        int x=gx+5;
+        g.text(mc.font,line.prefix(),x,top,0xff79ffcc,true);x+=mc.font.width(line.prefix());
+        g.text(mc.font,line.middle(),x,top,0xffffffff,true);x+=mc.font.width(line.middle());
+        g.text(mc.font,line.suffix(),x,top,line.removed()?0xffff6262:0xffb2b5bb,true);
     }
     void drawTarget(GuiGraphicsExtractor g,Minecraft mc,int target,HudPlacement.Box box,boolean preview){
         var pose=g.pose();pose.pushMatrix();
@@ -87,7 +97,8 @@ final class VoiceHud {
             if(target==HudOptions.MIC){slot(g,mc,0,4);return;}
             if(target==HudOptions.EDIT){editorSlot(g,mc,0,4);return;}
             int viewport=Math.max(HudOptions.METER_W,(int)(mc.getWindow().getGuiScaledWidth()/box.scale()));
-            drawGuide(g,mc,viewport,HudOptions.METER_W/2,14);
+            drawGuide(g,mc,(int)Math.ceil(-box.x()/box.scale())+3,
+                (int)Math.floor((mc.getWindow().getGuiScaledWidth()-box.x())/box.scale())-3,HudOptions.METER_W/2,14);
             if(!preview && (mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())))return;
             int count=48,y=14;
             g.fill(0,y,HudOptions.METER_W,y+12,0xD0121215);

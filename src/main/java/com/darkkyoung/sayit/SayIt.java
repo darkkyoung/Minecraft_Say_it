@@ -1,7 +1,6 @@
 package com.darkkyoung.sayit;
 
 import java.util.*;
-import net.minecraft.ChatFormatting;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.networking.v1.*;
@@ -156,20 +155,9 @@ public final class SayIt implements ModInitializer {
         var blockKeys=new TreeSet<String>(); var itemKeys=new TreeSet<String>();
         for(Block block:removed) blockKeys.add(reportKey(block));
         for(var group:groups) for(Item item:group.removedItems()) itemKeys.add(item.getDescriptionId());
-        var keys=new TreeSet<String>(blockKeys);keys.addAll(itemKeys);
-        if(!keys.isEmpty()) {
-            var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
-            boolean first=true;
-            for(String key:keys){
-                if(!first) message.append(", ");
-                message.append(Component.translatable(key));
-                first=false;
-            }
-            p.sendSystemMessage(message.append(" 삭제됨"));
-        }
         if(ServerPlayNetworking.canSend(p,GuideResult.TYPE)) {
             var words=groups.stream().map(Group::label).filter(v->!v.isBlank()).distinct().limit(8).toList();
-            if(!words.isEmpty()) {
+            if(!words.isEmpty() || !blockKeys.isEmpty() || !itemKeys.isEmpty()) {
                 String recognized=String.join(", ",words);
                 String blocks=String.join("\n",blockKeys.stream().limit(40).toList());
                 String items=String.join("\n",itemKeys.stream().limit(40).toList());

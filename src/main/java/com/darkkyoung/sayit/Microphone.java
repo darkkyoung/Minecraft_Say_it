@@ -15,7 +15,7 @@ final class Microphone {
     private volatile boolean paused, muted;
     private volatile long discontinuity;
     private Mode mode=Mode.OFF;
-    private boolean ready, assisted, preparingAssist;
+    private boolean ready, assisted, preparingAssist, lab;
     private Thread worker;
     private float level;
     private String transcript="", error="";
@@ -36,7 +36,7 @@ final class Microphone {
         if(muted!=state){muted=state; discontinuity++; clearVisual();}
     }
     boolean ready() { return ready; }
-    String testLabel() { return assisted?"Hybrid 테스트":"Vosk 테스트"; }
+    String testLabel() { return lab && assisted?"Lab 테스트":assisted?"Hybrid 테스트":"Vosk 테스트"; }
     String preparingLabel() { return preparingAssist?"음성 모델 준비 중":"준비 중"; }
     String listeningLabel() { return "듣는 중"; }
     private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
@@ -58,7 +58,7 @@ final class Microphone {
         epoch.incrementAndGet();
         mode=Mode.OFF;
         muted=false;
-        ready=false; assisted=false; preparingAssist=false;
+        ready=false; assisted=false; preparingAssist=false; lab=false;
         clearVisual(); error=""; errorAt=0;
         var line=active;
         if (line!=null) line.close();
@@ -87,9 +87,16 @@ final class Microphone {
 
     void start(Mode choice,Path config,Names dict,boolean wantAssist,Consumer<Runnable> dispatch,
                Consumer<List<Names.Match>> submit) {
+        start(choice,config,dict,wantAssist,false,dispatch,submit);
+    }
+
+    void start(Mode choice,Path config,Names dict,boolean wantAssist,boolean candidate,Consumer<Runnable> dispatch,
+               Consumer<List<Names.Match>> submit) {
         stop();
         if (choice==Mode.OFF) return;
         mode=choice;
+        final boolean experimental=choice==Mode.TEST && candidate && wantAssist;
+        lab=experimental;
         preparingAssist=wantAssist;
         long generation=epoch.get();
         Thread previous=worker;
@@ -113,7 +120,7 @@ final class Microphone {
                         byte[] frame=new byte[1280];
                         int partialCounter=0;
                         boolean hasPartial=false;
-                        var endpoint=new SpeechEndpoint();
+                        var endpoint=new SpeechEndpoint(experimental && assist!=null);
                         ShortSpeechAudio shortAudio=assist==null?null:new ShortSpeechAudio();
                         while (epoch.get()==generation && line.isOpen()) {
                             long beforeRead=discontinuity;
@@ -145,14 +152,21 @@ final class Microphone {
                             String raw=complete?readText(result,"text"):partial;
                             if (complete) {
                                 if (shortAudio!=null) {
-                                    float[] clip=matches.isEmpty()?shortAudio.clip():null;
+                                    float[] clip=(experimental?VoiceLabDecision.needsSecond(raw,matches):matches.isEmpty())?shortAudio.clip():null;
                                     shortAudio.reset();
                                     if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity) {
                                         try {
-                                            String heard=assist.transcribe(clip);
-                                            if(!heard.isEmpty()) {
-                                                matches=dict.voice("{\"text\":\"흙\"}");
-                                                if(!matches.isEmpty()) raw=heard;
+                                            if(experimental) {
+                                                String heard=assist.transcribeSpeech(clip);
+                                                matches=VoiceLabDecision.decide(dict,raw,matches,heard);
+                                                if(!heard.isBlank())raw=raw.isBlank()?heard:raw+" / "+heard;
+                                            }else {
+                                                String heard=assist.transcribe(clip);
+                                                if(!heard.isEmpty()) {
+                                                    matches=dict.voice("{\"text\":\"흙\"}").stream()
+                                                        .map(m->new Names.Match(heard,m.ids())).toList();
+                                                    if(!matches.isEmpty()) raw=heard;
+                                                }
                                             }
                                         } catch (RuntimeException | LinkageError ex) {
                                             shortAudio=null;

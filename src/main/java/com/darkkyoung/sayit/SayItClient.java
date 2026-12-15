@@ -20,6 +20,7 @@ import net.minecraft.server.packs.PackType;
 import com.mojang.blaze3d.platform.InputConstants;
 
 public final class SayItClient implements ClientModInitializer {
+    static java.util.function.Consumer<GuideResult> guideObserver = result -> {};
     private final Microphone mic=new Microphone();
     private Names names;
     private Session.Target target=Session.Target.BLOCKS;
@@ -43,7 +44,7 @@ public final class SayItClient implements ClientModInitializer {
         var editor=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.editor",InputConstants.KEY_U,KeyMapping.Category.MISC));
         voiceHud.toggle=toggle;
         voiceHud.editor=editor;
-        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->voiceHud.guide(payload.words(),payload.blocks(),payload.items()));
+        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->{voiceHud.guide(payload.words(),payload.blocks(),payload.items());guideObserver.accept(payload);});
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
             if(state.startsWith("menu/")){pendingScreen=state;return;}
@@ -72,6 +73,7 @@ public final class SayItClient implements ClientModInitializer {
                 .then(literal("mic")
                     .executes(c->help())
                     .then(literal("test").executes(c->change(Microphone.Mode.TEST)))
+                    .then(literal("lab").executes(c->testLab()))
                     .then(literal("on").executes(c->change(Microphone.Mode.LIVE)))
                     .then(literal("off").executes(c->change(Microphone.Mode.OFF)))
                     .then(literal("model")
@@ -121,7 +123,7 @@ public final class SayItClient implements ClientModInitializer {
         return 1;
     }
     private int help() {
-        message("마이크 "+mic.label()+"  ·  /sayit mic test | on | off  ·  model vosk | hybrid");
+        message("마이크 "+mic.label()+"  ·  /sayit mic test | lab | on | off  ·  model vosk | hybrid");
         return 1;
     }
     private int selectVoice(boolean hybrid) {
@@ -169,6 +171,14 @@ public final class SayItClient implements ClientModInitializer {
             if(target==this.target) names=result;
             return result;
         } catch (IOException | RuntimeException e) { message("블록 사전 로드 실패 "+e.getMessage()); return null; }
+    }
+    private int testLab() {
+        if(!SenseVoiceAssist.supported()){message("음성 Lab은 Windows·Linux x64에서 지원합니다.");return 0;}
+        Names dict=names();
+        if(dict==null)return 0;
+        message("Lab 테스트 · 삭제 없음 · 단음절 보조 인식 후보");
+        mic.start(Microphone.Mode.TEST,voiceConfig(),dict,true,true,Minecraft.getInstance()::execute,matches->{});
+        return 1;
     }
     private int change(Microphone.Mode mode) {
         if (mode==Microphone.Mode.OFF) {

@@ -31,19 +31,25 @@ final class SenseVoiceAssist implements AutoCloseable {
         recognizer=new OfflineRecognizer(OfflineRecognizerConfig.builder().setOfflineModelConfig(model).build());
     }
 
-    String transcribe(float[] speech) {
+    String transcribe(float[] speech) { return speechText(transcribeSpeech(speech),"speech"); }
+
+    String transcribeSpeech(float[] speech) {
         var stream=recognizer.createStream();
         try {
             stream.acceptWaveform(speech,16000);
             recognizer.decode(stream);
             var result=recognizer.getResult(stream);
-            return speechText(result.getText(),result.getEvent());
+            return isSpeech(result.getEvent()) && result.getText()!=null?result.getText().strip():"";
         } finally { stream.release(); }
+    }
+
+    private static boolean isSpeech(String event) {
+        return "speech".equalsIgnoreCase(event) || "<|speech|>".equalsIgnoreCase(event);
     }
 
     static String speechText(String text,String event) {
         // Recognize only the isolated dirt syllable. Other words, events, and guesses cannot erase anything here.
-        if(!"speech".equalsIgnoreCase(event) && !"<|speech|>".equalsIgnoreCase(event))
+        if(!isSpeech(event))
             return "";
         text=text==null?"":text.strip();
         return text.equals("흙") || text.equals("흑") ? text : "";
