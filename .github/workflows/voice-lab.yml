@@ -1,0 +1,59 @@
+name: Voice lab (experimental)
+on:
+  pull_request:
+    paths:
+      - 'scripts/voice-lab/**'
+      - 'src/test/java/com/darkkyoung/sayit/Voice*'
+      - '.github/workflows/voice-lab.yml'
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare reproducible synthetic speech (not player recordings)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng
+          python -m pip install scipy==1.15.3 numpy==1.26.4
+          python scripts/voice-lab/prepare.py build/voice-lab --mc "$(sed -n 's/^minecraft_version=//p' gradle.properties)" --engine espeak
+      - name: Korean Zipformer screening
+        continue-on-error: true
+        run: |
+          python -m pip install sherpa-onnx==1.13.2
+          curl -fL --retry 2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-korean-2024-06-16.tar.bz2 -o /tmp/zipformer.tar.bz2
+          tar -xf /tmp/zipformer.tar.bz2 -C /tmp
+          python scripts/voice-lab/zipformer.py build/voice-lab /tmp/sherpa-onnx-streaming-zipformer-korean-2024-06-16
+      - name: Replay actual Java decoders and matchers
+        run: |
+          set -o pipefail
+          mkdir -p build/voice-lab/models
+          curl -fL --retry 2 https://alphacephei.com/vosk/models/vosk-model-small-ko-0.22.zip -o build/voice-lab/models/vosk-model-small-ko-0.22.zip
+          gradle voiceBenchmark -PvoiceLabDir=build/voice-lab --no-daemon | tee build/voice-lab/run.log
+          test -s build/voice-lab/report.json
+          grep 'VOICE-LAB' build/voice-lab/run.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-lab-report
+          path: |
+            build/voice-lab/report.json
+            build/voice-lab/run.log
+            build/voice-lab/samples.json
+            build/voice-lab/zipformer.json
+          if-no-files-found: warn
+          retention-days: 14

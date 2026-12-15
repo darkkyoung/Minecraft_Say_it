@@ -20,6 +20,7 @@ import net.minecraft.server.packs.PackType;
 import com.mojang.blaze3d.platform.InputConstants;
 
 public final class SayItClient implements ClientModInitializer {
+    static java.util.function.Consumer<GuideResult> guideObserver = result -> {};
     private final Microphone mic=new Microphone();
     private Names names;
     private Session.Target target=Session.Target.BLOCKS;
@@ -43,7 +44,7 @@ public final class SayItClient implements ClientModInitializer {
         var editor=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.editor",InputConstants.KEY_U,KeyMapping.Category.MISC));
         voiceHud.toggle=toggle;
         voiceHud.editor=editor;
-        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->voiceHud.guide(payload.words(),payload.blocks(),payload.items()));
+        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->{voiceHud.guide(payload.words(),payload.blocks(),payload.items());guideObserver.accept(payload);});
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
             if(state.startsWith("menu/")){pendingScreen=state;return;}

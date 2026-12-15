@@ -111,7 +111,7 @@ final class Names {
         });
         // Preserve the old explicit stone alias if no localized name actually contains it.
         if(!entries.containsKey("돌블록") && namesById.containsKey("minecraft:stone")){
-            entries.put("돌블록",new Match("돌",List.of("minecraft:stone")));
+            entries.put("돌블록",new Match("돌 블록",List.of("minecraft:stone")));
             spoken.add("돌블록");
         }
         // Short Korean words often have identical audible final consonants (흙/흑, 잎/입).
@@ -132,9 +132,8 @@ final class Names {
             var ids=new TreeSet<String>();
             candidates.forEach(m->ids.addAll(m.ids()));
             // Ambiguous sound selects the union instead of arbitrarily losing a target.
-            String label=candidates.stream().map(Match::label).distinct().count()==1
-                ? candidates.getFirst().label() : alias;
-            entries.put(alias,new Match(label,List.copyOf(ids)));
+            // Show the admitted pronunciation, not a guessed canonical spelling.
+            entries.put(alias,new Match(alias,List.copyOf(ids)));
             spoken.add(alias);
         });
         spoken.retainAll(entries.keySet());
