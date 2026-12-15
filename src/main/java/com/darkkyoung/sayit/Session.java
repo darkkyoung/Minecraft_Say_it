@@ -8,10 +8,10 @@ final class Session {
         boolean blocks(){return this!=ITEMS;}
         boolean items(){return this!=BLOCKS;}
     }
-    Target target=Target.BLOCKS;
+    Target target=Target.BOTH;
     Stage stage=Stage.WELCOME;
-    int size=48, remaining;
-    boolean hold=false, drops=false, protect=false, clearInventory=true;
+    int size=16, remaining;
+    boolean hold=false, drops=false, protect=false, clearInventory=true, resetTime=true;
     boolean running() { return stage==Stage.RUNNING; }
     boolean setup() { return stage==Stage.SETUP; }
     boolean change(String key) {
@@ -29,6 +29,8 @@ final class Session {
             case "protect-off" -> protect=false;
             case "clear-on" -> clearInventory=true;
             case "clear-off" -> clearInventory=false;
+            case "time-on" -> resetTime=true;
+            case "time-off" -> resetTime=false;
             default -> { return false; }
         }
         return true;

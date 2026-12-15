@@ -8,12 +8,12 @@ class SessionTest {
    assertTrue(s.confirm());assertFalse(s.change("16"));
    for(int i=0;i<59;i++)assertFalse(s.tick());
    assertTrue(s.tick());assertTrue(s.running());assertEquals(64,s.size);assertTrue(s.hold);assertTrue(s.drops);
-   var other=new Session();assertFalse(other.running());assertEquals(48,other.size);assertFalse(other.protect);
+   var other=new Session();assertFalse(other.running());assertEquals(16,other.size);assertFalse(other.protect);
    s.reset();assertFalse(s.running());
  }
  @Test void modes(){
    var s=new Session();
-   assertEquals(Session.Target.BLOCKS,s.target);
+   assertEquals(Session.Target.BOTH,s.target);
    assertFalse(s.change("both"));
    s.stage=Session.Stage.SETUP;
    assertTrue(s.change("items")); assertFalse(s.target.blocks()); assertTrue(s.target.items());
@@ -36,6 +36,11 @@ class SessionTest {
    assertTrue(s.change("clear-on")); assertTrue(s.clearInventory);
    assertTrue(s.change("clear-off")); assertTrue(s.confirm());
    assertFalse(s.change("clear-on")); assertFalse(s.clearInventory);
+ }
+ @Test void timeReset(){
+   var s=new Session(); assertTrue(s.resetTime); assertFalse(s.change("time-off"));
+   s.stage=Session.Stage.SETUP; assertTrue(s.change("time-off")); assertFalse(s.resetTime);
+   assertTrue(s.change("time-on")); assertTrue(s.resetTime);
  }
  @Test void sizes(){
    for(int size:new int[]{16,32,48,64})

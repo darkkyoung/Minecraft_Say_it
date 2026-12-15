@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
-    private record Group(Set<Block> blocks,Set<Item> removedItems) {}
+    private record Group(String label,Set<Block> blocks,Set<Item> removedItems) {}
     private record Job(Sweep sweep,List<Group> groups) {}
     private final Map<UUID,Job> jobs = new LinkedHashMap<>();
     private final Map<UUID,ArrayDeque<Job>> pending=new HashMap<>();
@@ -35,6 +35,7 @@ public final class SayIt implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(VoiceRequest.TYPE,VoiceRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SessionState.TYPE,SessionState.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GuideResult.TYPE,GuideResult.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(request,ctx)->{
             if(request.id().startsWith("!")) action(ctx.player(),request.id().substring(1));
             else submit(ctx.player(),request.id());
@@ -92,7 +93,7 @@ public final class SayIt implements ModInitializer {
         Session s=permit(p);
         if (s==null || !s.target.blocks()) return;
         Block block=resolve(key,s.protect);
-        if (block!=null) start(p,s,List.of(new Group(Set.of(block),Set.of())));
+        if (block!=null) start(p,s,List.of(new Group("",Set.of(block),Set.of())));
     }
 
     private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
@@ -114,7 +115,7 @@ public final class SayIt implements ModInitializer {
                 }
             }
             Set<Item> removedItems=items.isEmpty()?Set.of():eraseItems(p,items);
-            if (!removedItems.isEmpty() || !blocks.isEmpty()) groups.add(new Group(blocks,removedItems));
+            if (!items.isEmpty() || !blocks.isEmpty()) groups.add(new Group(match.label(),blocks,removedItems));
         }
         if (groups.stream().anyMatch(g->!g.removedItems().isEmpty())) p.inventoryMenu.broadcastChanges();
         if (!groups.isEmpty()) start(p,s,groups);
@@ -152,18 +153,32 @@ public final class SayIt implements ModInitializer {
         return block.getDescriptionId();
     }
     private void report(ServerPlayer p,List<Group> groups,Set<Block> removed){
-        var keys=new TreeSet<String>();
-        for(Block block:removed) keys.add(reportKey(block));
-        for(var group:groups) for(Item item:group.removedItems()) keys.add(item.getDescriptionId());
-        if(keys.isEmpty()) return;
-        var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
-        boolean first=true;
-        for(String key:keys){
-            if(!first) message.append(", ");
-            message.append(Component.translatable(key));
-            first=false;
+        var blockKeys=new TreeSet<String>(); var itemKeys=new TreeSet<String>();
+        for(Block block:removed) blockKeys.add(reportKey(block));
+        for(var group:groups) for(Item item:group.removedItems()) itemKeys.add(item.getDescriptionId());
+        var keys=new TreeSet<String>(blockKeys);keys.addAll(itemKeys);
+        if(!keys.isEmpty()) {
+            var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
+            boolean first=true;
+            for(String key:keys){
+                if(!first) message.append(", ");
+                message.append(Component.translatable(key));
+                first=false;
+            }
+            p.sendSystemMessage(message.append(" 삭제됨"));
         }
-        p.sendSystemMessage(message.append(" 삭제됨"));
+        if(ServerPlayNetworking.canSend(p,GuideResult.TYPE)) {
+            var words=groups.stream().map(Group::label).filter(v->!v.isBlank()).distinct().limit(8).toList();
+            if(!words.isEmpty()) {
+                String recognized=String.join(", ",words);
+                String blocks=String.join("\n",blockKeys.stream().limit(40).toList());
+                String items=String.join("\n",itemKeys.stream().limit(40).toList());
+                if(recognized.length()>1024) recognized=recognized.substring(0,1024);
+                if(blocks.length()>4096) blocks=blocks.substring(0,4096);
+                if(items.length()>4096) items=items.substring(0,4096);
+                ServerPlayNetworking.send(p,new GuideResult(recognized,blocks,items));
+            }
+        }
     }
 
     private void start(ServerPlayer p,Session s,List<Group> groups) {
@@ -191,6 +206,7 @@ public final class SayIt implements ModInitializer {
                 p.inventoryMenu.setCarried(ItemStack.EMPTY);
                 p.inventoryMenu.broadcastChanges();
                 }
+                if(s.resetTime) resetWorldClock(server);
                 p.setGameMode(GameType.SURVIVAL);
                 state(p,(s.hold?"running-hold":"running-always")+"/"+s.target);
                 title(p,"§a§l시작!");
@@ -225,6 +241,11 @@ public final class SayIt implements ModInitializer {
             if (System.nanoTime()-end>=0) break;
         }
     }
+    static void resetWorldClock(MinecraftServer server) {
+        var clocks=server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK);
+        server.clockManager().setTotalTicks(clocks.getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD),0L);
+        server.forceGameTimeSynchronization();
+    }
     private void restoreMode(ServerPlayer p) {
         var prior=previousMode.remove(p.getUUID());
         if(prior!=null) p.setGameMode(prior);
@@ -241,7 +262,7 @@ public final class SayIt implements ModInitializer {
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         switch(key){
-            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory);
+            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory+"/"+s.resetTime);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
             case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");}}
             case "confirm" -> {if(s.confirm()){
