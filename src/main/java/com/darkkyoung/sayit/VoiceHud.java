@@ -8,9 +8,9 @@ final class VoiceHud {
     private final Microphone mic;
     boolean running;
     boolean guideEnabled=true;
-    private String guideWords="", guideResult="";
+    private String guideWords="", guideBlocks="", guideItems="";
     private long guideUntil;
-    void guide(String words,String result) { guideWords=words; guideResult=result; guideUntil=System.nanoTime()+5_000_000_000L; }
+    void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; guideUntil=System.nanoTime()+5_000_000_000L; }
     net.minecraft.client.KeyMapping toggle;
 
     private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
@@ -37,23 +37,32 @@ final class VoiceHud {
         g.text(mc.font,key,left,y-3,0xffffffff,true);
     }
     VoiceHud(Microphone mic){this.mic=mic;}
-    private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int width,int y){
-        if(guideEnabled && running && System.nanoTime()<guideUntil){
-            var result=new StringBuilder();
-            for(String key:guideResult.split("\n")) {
-                if(key.isBlank()) continue;
-                if(!result.isEmpty()) result.append(", ");
-                result.append(net.minecraft.network.chat.Component.translatable(key).getString());
-            }
-            String first="인식 단어: "+guideWords, second="삭제: "+(result.isEmpty()?"없음":result);
-            while(first.length()>1 && mc.font.width(first)>width-32) first=first.substring(0,first.length()-1);
-            while(second.length()>1 && mc.font.width(second)>width-32) second=second.substring(0,second.length()-1);
-            int w=Math.max(mc.font.width(first),mc.font.width(second))+10;
-            int gx=(width-w)/2;
-            g.fill(gx,y-41,gx+w,y-16,0xD0121215);
-            g.text(mc.font,first,gx+5,y-38,0xff79ffcc,true);
-            g.text(mc.font,second,gx+5,y-27,0xffffffff,true);
+    private String translateKeys(String keys){
+        var result=new StringBuilder();
+        for(String key:keys.split("\n")){
+            if(key.isBlank())continue;
+            if(!result.isEmpty())result.append(", ");
+            result.append(net.minecraft.network.chat.Component.translatable(key).getString());
         }
+        return result.toString();
+    }
+    private void drawGuide(GuiGraphicsExtractor g,Minecraft mc,int width,int y){
+        if(!guideEnabled || !running || System.nanoTime()>=guideUntil)return;
+        String blocks=translateKeys(guideBlocks),items=translateKeys(guideItems);
+        var lines=new java.util.ArrayList<String>();
+        lines.add("인식 단어: "+guideWords);
+        if(!blocks.isEmpty())lines.add("블록 삭제: "+blocks);
+        if(!items.isEmpty())lines.add("아이템 삭제: "+items);
+        if(lines.size()==1)lines.add("삭제: 없음");
+        int w=0;
+        for(int i=0;i<lines.size();i++){
+            String line=lines.get(i);
+            while(line.length()>1 && mc.font.width(line)>width-32)line=line.substring(0,line.length()-1);
+            lines.set(i,line);w=Math.max(w,mc.font.width(line));
+        }
+        w+=10;int gx=(width-w)/2,top=y-19-lines.size()*11;
+        g.fill(gx,top-2,gx+w,y-16,0xD0121215);
+        for(int i=0;i<lines.size();i++)g.text(mc.font,lines.get(i),gx+5,top+i*11,i==0?0xff79ffcc:0xffffffff,true);
     }
     void render(GuiGraphicsExtractor g) {
         var mc=Minecraft.getInstance();

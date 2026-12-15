@@ -41,7 +41,7 @@ public final class SayItClient implements ClientModInitializer {
         var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.mic",InputConstants.KEY_V,KeyMapping.Category.MISC));
         var push=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.sayit.push",InputConstants.KEY_B,KeyMapping.Category.MISC));
         voiceHud.toggle=toggle;
-        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->voiceHud.guide(payload.words(),payload.keys()));
+        ClientPlayNetworking.registerGlobalReceiver(GuideResult.TYPE,(payload,ctx)->voiceHud.guide(payload.words(),payload.blocks(),payload.items()));
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
             if(state.startsWith("menu/")){pendingScreen=state;return;}

@@ -153,9 +153,10 @@ public final class SayIt implements ModInitializer {
         return block.getDescriptionId();
     }
     private void report(ServerPlayer p,List<Group> groups,Set<Block> removed){
-        var keys=new TreeSet<String>();
-        for(Block block:removed) keys.add(reportKey(block));
-        for(var group:groups) for(Item item:group.removedItems()) keys.add(item.getDescriptionId());
+        var blockKeys=new TreeSet<String>(); var itemKeys=new TreeSet<String>();
+        for(Block block:removed) blockKeys.add(reportKey(block));
+        for(var group:groups) for(Item item:group.removedItems()) itemKeys.add(item.getDescriptionId());
+        var keys=new TreeSet<String>(blockKeys);keys.addAll(itemKeys);
         if(!keys.isEmpty()) {
             var message=Component.empty().append(Component.literal("Say It! ").withStyle(ChatFormatting.AQUA));
             boolean first=true;
@@ -170,10 +171,12 @@ public final class SayIt implements ModInitializer {
             var words=groups.stream().map(Group::label).filter(v->!v.isBlank()).distinct().limit(8).toList();
             if(!words.isEmpty()) {
                 String recognized=String.join(", ",words);
-                String result=String.join("\n",keys.stream().limit(40).toList());
+                String blocks=String.join("\n",blockKeys.stream().limit(40).toList());
+                String items=String.join("\n",itemKeys.stream().limit(40).toList());
                 if(recognized.length()>1024) recognized=recognized.substring(0,1024);
-                if(result.length()>4096) result=result.substring(0,4096);
-                ServerPlayNetworking.send(p,new GuideResult(recognized,result));
+                if(blocks.length()>4096) blocks=blocks.substring(0,4096);
+                if(items.length()>4096) items=items.substring(0,4096);
+                ServerPlayNetworking.send(p,new GuideResult(recognized,blocks,items));
             }
         }
     }
