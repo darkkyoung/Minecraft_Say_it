@@ -92,7 +92,7 @@ public final class SayItClient implements ClientModInitializer {
             }
             while(editor.consumeClick()) {
                 if(running && game.gui.screen()==null)
-                    game.gui.setScreen(new HudSettingsScreen(null,hudOptions,infoHud,voiceHud));
+                    game.gui.setScreen(new HudEditorScreen(null,hudOptions,infoHud,voiceHud));
             }
             voiceHud.guideEnabled=hudOptions.guide;
             infoHud.tick(game.isPaused());

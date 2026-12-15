@@ -8,13 +8,14 @@ import net.minecraft.network.chat.Component;
 
 /** Edit individual HUD elements directly, with a movable control panel. */
 final class HudEditorScreen extends Screen {
-    private static final int RW=166,RH=100,CH=18,HANDLE=6;
+    private static final int RW=166,RH=120,CH=18,HANDLE=6;
     private final Screen parent;
     private final HudOptions options;
     private final InfoHud hud;
     private final VoiceHud voice;
     private final HudPlacement[] original;
-    private final boolean[] originalLegacy;
+    private final boolean[] originalLegacy,originalVisible;
+    private final boolean originalGuide;
     private final HudPlacement originalRemote;
     private HudPlacement remote;
     private int rx,ry,selected;
@@ -24,7 +25,7 @@ final class HudEditorScreen extends Screen {
     private HudPlacement.Box grabbed;
     HudEditorScreen(Screen parent,HudOptions options,InfoHud hud,VoiceHud voice){
         super(Component.literal("UI 편집"));this.parent=parent;this.options=options;this.hud=hud;this.voice=voice;
-        original=options.placement.clone();originalLegacy=options.legacy.clone();remote=options.remote;originalRemote=remote;
+        original=options.placement.clone();originalLegacy=options.legacy.clone();originalVisible=options.visible.clone();originalGuide=options.guide;remote=options.remote;originalRemote=remote;
     }
     @Override public boolean isPauseScreen(){return false;}
     private int rh(){return collapsed?CH:RH;}
@@ -44,8 +45,9 @@ final class HudEditorScreen extends Screen {
         button("기본값",5,59,42,()->options.setPlacement(selected,HudOptions.DEFAULT[selected]));
         button("−",49,59,17,()->resize(-0.05));button("+",99,59,17,()->resize(0.05));
         button(snapping?"스냅":"자유",118,59,43,()->{snapping=!snapping;rebuildWidgets();});
-        button("취소",5,79,46,this::onClose);
-        button("저장",114,79,47,()->{options.remote=remote;if(options.save()){saved=true;onClose();}else saveError=true;});
+        button("표시 설정",5,79,156,()->minecraft.gui.setScreen(new HudSettingsScreen(this,options)));
+        button("취소",5,99,46,this::onClose);
+        button("저장",114,99,47,()->{options.remote=remote;if(options.save()){saved=true;onClose();}else saveError=true;});
     }
     private int targetWidth(int i){
         return i<HudOptions.INFO_COUNT?hud.targetWidth(minecraft,i):i==HudOptions.METER?HudOptions.METER_W:HudOptions.ICON_W;
@@ -53,6 +55,8 @@ final class HudEditorScreen extends Screen {
     private int targetHeight(int i){return i<HudOptions.INFO_COUNT?HudOptions.ITEM_H:i==HudOptions.METER?HudOptions.METER_H:HudOptions.ICON_H;}
     HudPlacement.Box box(int i){return options.box(i,width,height,targetWidth(i),targetHeight(i));}
     int selectedTarget(){return selected;}
+    boolean guideEnabled(){return options.guide;}
+    boolean infoVisible(int i){return options.visible[i];}
     HudPlacement placement(int i){return options.placement[i];}
     private HudPlacement current(){
         var b=box(selected);return options.placement[selected].at(b.x(),b.y(),width,height,targetWidth(selected),targetHeight(selected));
@@ -79,7 +83,7 @@ final class HudEditorScreen extends Screen {
         g.fill(b.right()-HANDLE,b.bottom()-HANDLE,b.right(),b.bottom(),color);
         g.nextStratum();g.fill(rx,ry,rx+RW,ry+rh(),color);g.fill(rx+1,ry+1,rx+RW-1,ry+rh()-1,0xf0101c24);
         g.text(font,"UI 편집 리모컨",rx+5,ry+5,color,true);
-        if(!collapsed){g.text(font,Math.round(b.scale()*100)+"%",rx+69,ry+63,0xffffffff,true);g.text(font,saveError?"저장 실패":"Alt 자유 이동",rx+55,ry+83,color,false);}
+        if(!collapsed){g.text(font,Math.round(b.scale()*100)+"%",rx+69,ry+63,0xffffffff,true);g.text(font,saveError?"저장 실패":"Alt 자유 이동",rx+55,ry+103,color,false);}
         super.extractRenderState(g);
     }
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean doubleClick){
@@ -116,5 +120,5 @@ final class HudEditorScreen extends Screen {
         return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent e){if(e.isLeftMouse()&&(moving||grabbed!=null)){moving=false;grabbed=null;return true;}return super.mouseReleased(e);}
-    @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,original.length);System.arraycopy(originalLegacy,0,options.legacy,0,originalLegacy.length);options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
+    @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,original.length);System.arraycopy(originalLegacy,0,options.legacy,0,originalLegacy.length);System.arraycopy(originalVisible,0,options.visible,0,originalVisible.length);options.guide=originalGuide;options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
 }
