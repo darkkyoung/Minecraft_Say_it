@@ -36,6 +36,16 @@ jobs:
           gradle downloadAssets --no-daemon
           xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon | tee client.log
           grep -F 'SayIt Korean client roundtrip passed' client.log
+      - name: Upload in-game UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayit-ingame-ui
+          path: |
+            build/run/clientGameTest/**/*.png
+            run/clientGameTest/**/*.png
+          if-no-files-found: warn
+          retention-days: 14
   launcher:
     name: Windows launcher
     runs-on: windows-latest

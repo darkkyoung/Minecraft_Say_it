@@ -48,6 +48,9 @@ public class SayItClientTest implements FabricClientGameTest {
             for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
                 context.runOnClient(mc->{
                     var screen=mc.gui.screen();
+                    if(label.equals("아이템") && screen.children().stream().anyMatch(c->
+                            c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains("화면 설정")))
+                        throw new AssertionError("HUD settings must not appear in pre-game setup");
                     var button=screen.children().stream()
                         .filter(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().contains(label))
                         .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
@@ -175,8 +178,10 @@ public class SayItClientTest implements FabricClientGameTest {
                     || !player.getItemBySlot(EquipmentSlot.HEAD).isEmpty() || !player.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty())
                     throw new AssertionError("challenge start must clear inventory and set survival mode");
             });
+            context.takeScreenshot("sayit-ingame-ui-shortcut");
             context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
             context.waitForScreen(HudSettingsScreen.class);
+            context.takeScreenshot("sayit-ingame-settings-popup");
             for(String label:List.of("인식·삭제 안내","인식·삭제 안내","UI 위치 및 크기 편집","취소","완료")){
                 context.runOnClient(mc->{
                     var button=mc.gui.screen().children().stream()
