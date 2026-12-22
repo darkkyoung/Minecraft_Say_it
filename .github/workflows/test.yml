@@ -8,26 +8,35 @@ permissions:
   contents: read
 jobs:
   test:
+    name: Fabric client (Minecraft ${{ matrix.minecraft }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ['26.4', '26.4.1']
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Resolve exact Minecraft and Fabric dependencies
+        id: target
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: env GITHUB_EVENT_NAME=workflow_dispatch python3 scripts/target.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ steps.target.outputs.java }}
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.8.0'
       - run: gradle build --no-daemon --stacktrace
-      - name: Upload test mod (manual testing only)
-        uses: actions/upload-artifact@v4
-        with:
-          name: sayit-preview-mod
-          path: build/libs/*.jar
-          retention-days: 14
+      - name: Check the packaged mod has the requested exact version
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: |
+          python3 scripts/verify_preview.py
       - name: Prepare Mesa CPU graphics
         run: |
           sudo apt-get update -qq
@@ -39,14 +48,22 @@ jobs:
           SDL_VIDEO_DRIVER: x11
           JAVA_TOOL_OPTIONS: '-Drenderpearl.vulkan.allowcpudevice=true'
         run: |
+          set -eo pipefail
           gradle downloadAssets --no-daemon
           xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon | tee client.log
           grep -F 'SayIt Korean client roundtrip passed' client.log
+      - name: Upload tested mod (manual testing only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayit-preview-mod-${{ matrix.minecraft }}
+          path: build/preview/sayit-${{ matrix.minecraft }}.jar
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload in-game UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sayit-ingame-ui
+          name: sayit-ingame-ui-${{ matrix.minecraft }}
           path: |
             build/run/clientGameTest/**/*.png
             run/clientGameTest/**/*.png
