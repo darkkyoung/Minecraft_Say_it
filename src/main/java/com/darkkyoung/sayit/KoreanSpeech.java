@@ -112,7 +112,7 @@ final class KoreanSpeech implements AutoCloseable {
     String finish() { return finish.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     String partial() { return partial.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     void reset() { LibVosk.vosk_recognizer_reset(decoder); }
-    /** Research-only short decoder: shares the acoustic Model, never used by LIVE. */
+    /** Short decoder: shares the acoustic Model between diagnostic and guarded live recognition. */
     void prepareShortLab() throws IOException {
         if(shortDecoder!=null)return;
         var library=NativeLibrary.getInstance(Platform.isWindows()?"libvosk":"vosk",

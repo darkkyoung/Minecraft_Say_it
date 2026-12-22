@@ -3,13 +3,13 @@ package com.darkkyoung.sayit;
 import com.google.gson.JsonParser;
 import java.util.*;
 
-/** Uncalibrated diagnostic only. Confidence is not a guarantee of correct deletion. */
+/** Read one finalized word. LiveShortDecision applies a separate, more conservative policy. */
 final class ShortLabDecision {
     static final Set<String> TARGETS=Set.of("돌","문","물","눈","흙","철","금","잎");
     static final Set<String> VOCABULARY;
     static {
         var words=new TreeSet<>(TARGETS);
-        words.addAll(List.of("돈","톨","둘","덜","분","몸","먼","온","운","넌","눌","늘","누","군","은","근",
+        words.addAll(List.of("돈","톨","둘","덜","분","몸","먼","온","운","넌","눌","늘","누","울","뭘","묻","군","은","근",
                 "흑","국","후","틀","털","칠","전","급","굼","검","김","힘","입","잇","일","이","빛","말","불","풀",
                 "네","어","음","아","안","왜","뭐","쪽","뒤","원","각","거","[unk]"));
         VOCABULARY=Set.copyOf(words);

@@ -27,7 +27,8 @@ def main():
             if (meta.get("id") == "sayit"
                     and meta.get("version") == expected
                     and meta.get("depends", {}).get("minecraft") == "=" + mc
-                    and "com/darkkyoung/sayit/ShortLabDecision.class" in archive.namelist()):
+                    and "com/darkkyoung/sayit/ShortLabDecision.class" in archive.namelist()
+                    and "com/darkkyoung/sayit/LiveShortDecision.class" in archive.namelist()):
                 valid.append(jar)
     if len(valid) != 1:
         raise RuntimeError(f"Expected one exact preview JAR for {expected}; found {valid}")

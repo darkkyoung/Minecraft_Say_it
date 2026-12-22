@@ -119,7 +119,15 @@ final class Microphone {
                 if (epoch.get()!=generation) return;
                 try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments());
                      var assist=wantAssist?openAssist(config,generation,dispatch):null) {
-                    if(narrowTest)speech.prepareShortLab();
+                    boolean liveShort=choice==Mode.LIVE;
+                    if(narrowTest) speech.prepareShortLab();
+                    else if(liveShort) {
+                        try { speech.prepareShortLab(); }
+                        catch(Exception | LinkageError ex) {
+                            liveShort=false;
+                            org.slf4j.LoggerFactory.getLogger("SayIt").warn("Live short decoder unavailable; keeping Vosk active.",ex);
+                        }
+                    }
                     if (epoch.get()!=generation) return;
                     var fmt=new AudioFormat(16000,16,1,true,false);
                     try (var line=AudioSystem.getTargetDataLine(fmt)) {
@@ -134,8 +142,10 @@ final class Microphone {
                         byte[] frame=new byte[1280];
                         int partialCounter=0;
                         boolean hasPartial=false;
+                        String lastPartial="";
+                        boolean assistUsable=assist!=null;
                         var endpoint=new SpeechEndpoint((experimental && assist!=null)||narrowTest);
-                        ShortSpeechAudio shortAudio=assist==null&&!narrowTest?null:new ShortSpeechAudio();
+                        ShortSpeechAudio shortAudio=assist==null&&!narrowTest&&!liveShort?null:new ShortSpeechAudio();
                         while (epoch.get()==generation && line.isOpen()) {
                             long beforeRead=discontinuity;
                             int n=line.read(frame,0,frame.length);
@@ -147,6 +157,7 @@ final class Microphone {
                                     endpoint.resetInput();
                                     if(shortAudio!=null) shortAudio.reset();
                                     hasPartial=false;
+                                    lastPartial="";
                                     lastReset=stamp;
                                 }
                                 continue;
@@ -159,8 +170,9 @@ final class Microphone {
                             if (result==null && ++partialCounter%2==0) {
                                 partial=readText(speech.partial(),"partial");
                                 hasPartial=!partial.isBlank();
+                                if(hasPartial) lastPartial=partial;
                             }
-                            if (result==null && endpoint.ready(hasPartial)) result=speech.finish();
+                            if (result==null && endpoint.ready(hasPartial,liveShort && hasPartial && LiveShortDecision.target(lastPartial))) result=speech.finish();
                             boolean complete=result!=null;
                             var matches=complete?dict.voice(result):List.<Names.Match>of();
                             String raw=complete?readText(result,"text"):partial;
@@ -185,10 +197,31 @@ final class Microphone {
                                         matches=List.of();
                                     }
                                 }else if (shortAudio!=null) {
-                                    float[] clip=(experimental?VoiceLabDecision.needsSecond(raw,matches):matches.isEmpty())?shortAudio.clip():null;
+                                    boolean useShort=liveShort && LiveShortDecision.needsSecond(raw,lastPartial,matches);
+                                    boolean useAssist=assistUsable && (experimental?VoiceLabDecision.needsSecond(raw,matches):matches.isEmpty());
+                                    float[] clip=(useShort||useAssist)?shortAudio.clip():null;
                                     shortAudio.reset();
                                     if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity) {
-                                        try {
+                                        boolean veto=false;
+                                        if(useShort) {
+                                            try {
+                                                var narrow=ShortLabDecision.read(speech.shortLab(clip));
+                                                switch(LiveShortDecision.decide(raw,lastPartial,!matches.isEmpty(),narrow)) {
+                                                    case RECOVER -> {
+                                                        var recovered=VoiceLabDecision.match(dict,narrow.word());
+                                                        if(!recovered.isEmpty()) { matches=recovered; raw=narrow.word(); }
+                                                    }
+                                                    case REJECT -> { matches=List.of(); veto=true; }
+                                                    case KEEP -> {}
+                                                }
+                                            } catch(RuntimeException | LinkageError ex) {
+                                                liveShort=false;
+                                                org.slf4j.LoggerFactory.getLogger("SayIt").warn("Live short decoder failed; keeping Vosk active.",ex);
+                                            }
+                                        }
+                                        // A rejected destructive conflict must not fall through to SenseVoice.
+                                        if(useAssist && !veto && (experimental || matches.isEmpty())
+                                                && epoch.get()==generation && !muted && !paused && stamp==discontinuity) try {
                                             if(experimental) {
                                                 String heard=assist.transcribeSpeech(clip);
                                                 matches=VoiceLabDecision.decide(dict,raw,matches,heard);
@@ -202,14 +235,15 @@ final class Microphone {
                                                 }
                                             }
                                         } catch (RuntimeException | LinkageError ex) {
-                                            shortAudio=null;
+                                            assistUsable=false;
                                             reportAssistFailure(generation,dispatch,ex);
                                         }
                                     }
+                                    if(!liveShort && !assistUsable) shortAudio=null;
                                 }
                                 if (!raw.isBlank() && matches.isEmpty())
                                     org.slf4j.LoggerFactory.getLogger("SayIt").debug("Final speech had no accepted keyword");
-                                hasPartial=false; endpoint.reset();
+                                hasPartial=false; lastPartial=""; endpoint.reset();
                             }
                             String shown=raw;
                             var accepted=matches;
