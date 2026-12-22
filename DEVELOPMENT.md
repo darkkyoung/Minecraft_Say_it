@@ -88,3 +88,9 @@ Vosk 확정 결과로 기존 블록을 찾았으면 그대로 사용한다. 일�
 ## 0.5.6
 
 Hybrid를 지원 플랫폼의 기본값으로 설정한다. config/sayit/voice-model.txt에 명시적인 모델 선택을 저장하며 미지원 플랫폼은 Vosk로 제한한다. 보조 모델이 로드되지 않으면 기존 인식 경로를 유지한다. 흙/흑 보조 인식과 Vosk 매칭 규칙에는 변경이 없다.
+
+## 0.6.8-voice-lab.2 — experimental isolated syllable replay
+
+No production release. `/sayit mic shortlab` is a TEST-only mode: a second deliberately narrow Vosk decoder shares the existing acoustic Model, with no SenseVoice load and no extra acoustic model. On an already finalized short clip it displays the normal result / narrow candidate, uncalibrated Vosk word confidence, and additional replay wall time. The runtime confidence threshold 0.80 is diagnostic only; narrow grammars can hallucinate targets, especially since the Korean Vosk vocabulary lacks `[unk]`. The short endpoint is active in this mode only. The TEST entry point has no deletion callback and LIVE logic stays unchanged. No recordings or speech transcripts are persisted by the new path.
+
+Research evidence: the Zeroth-Korean corpus contains only 8 exact standalone 돌 tokens, 10 물, 131 문, 12 눈, 10 철 and zero 흙/금/잎 across its 115 speakers. This is not adequate for a standalone eight-class model. A separate two-recording public dictionary smoke test (HappyMidnight, CC BY-SA 4.0; inference only) found that the 9.3MB pretrained Zipformer tiny did not detect 물 or 눈 at any of five thresholds, whereas a Vosk narrow-grammar proxy recognized both. Six negative recordings failed to download (HTTP 429), so no false-positive rate can be concluded. The live shortlab grammar is a diagnostic candidate, not a verified improvement. See PR #23 and the action runs for further research.

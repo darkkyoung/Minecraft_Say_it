@@ -15,7 +15,7 @@ final class Microphone {
     private volatile boolean paused, muted;
     private volatile long discontinuity;
     private Mode mode=Mode.OFF;
-    private boolean ready, assisted, preparingAssist, lab;
+    private boolean ready, assisted, preparingAssist, lab, shortLab;
     private Thread worker;
     private float level;
     private String transcript="", error="";
@@ -36,7 +36,7 @@ final class Microphone {
         if(muted!=state){muted=state; discontinuity++; clearVisual();}
     }
     boolean ready() { return ready; }
-    String testLabel() { return lab && assisted?"Lab 테스트":assisted?"Hybrid 테스트":"Vosk 테스트"; }
+    String testLabel() { return shortLab?"단음절 테스트":lab && assisted?"Lab 테스트":assisted?"Hybrid 테스트":"Vosk 테스트"; }
     String preparingLabel() { return preparingAssist?"음성 모델 준비 중":"준비 중"; }
     String listeningLabel() { return "듣는 중"; }
     private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
@@ -58,7 +58,7 @@ final class Microphone {
         epoch.incrementAndGet();
         mode=Mode.OFF;
         muted=false;
-        ready=false; assisted=false; preparingAssist=false; lab=false;
+        ready=false; assisted=false; preparingAssist=false; lab=false; shortLab=false;
         clearVisual(); error=""; errorAt=0;
         var line=active;
         if (line!=null) line.close();
@@ -92,11 +92,24 @@ final class Microphone {
 
     void start(Mode choice,Path config,Names dict,boolean wantAssist,boolean candidate,Consumer<Runnable> dispatch,
                Consumer<List<Names.Match>> submit) {
+        startInternal(choice,config,dict,wantAssist,candidate,false,dispatch,submit);
+    }
+
+    void startShortLab(Path config,Names dict,Consumer<Runnable> dispatch) {
+        // No external submit callback is accepted by this diagnostic entry point.
+        startInternal(Mode.TEST,config,dict,false,false,true,dispatch,matches->{});
+    }
+
+    private void startInternal(Mode choice,Path config,Names dict,boolean wantAssist,boolean candidate,
+                               boolean shortCandidate,Consumer<Runnable> dispatch,
+                               Consumer<List<Names.Match>> submit) {
         stop();
         if (choice==Mode.OFF) return;
         mode=choice;
         final boolean experimental=choice==Mode.TEST && candidate && wantAssist;
         lab=experimental;
+        final boolean narrowTest=choice==Mode.TEST && shortCandidate;
+        shortLab=narrowTest;
         preparingAssist=wantAssist;
         long generation=epoch.get();
         Thread previous=worker;
@@ -106,6 +119,7 @@ final class Microphone {
                 if (epoch.get()!=generation) return;
                 try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments());
                      var assist=wantAssist?openAssist(config,generation,dispatch):null) {
+                    if(narrowTest)speech.prepareShortLab();
                     if (epoch.get()!=generation) return;
                     var fmt=new AudioFormat(16000,16,1,true,false);
                     try (var line=AudioSystem.getTargetDataLine(fmt)) {
@@ -120,8 +134,8 @@ final class Microphone {
                         byte[] frame=new byte[1280];
                         int partialCounter=0;
                         boolean hasPartial=false;
-                        var endpoint=new SpeechEndpoint(experimental && assist!=null);
-                        ShortSpeechAudio shortAudio=assist==null?null:new ShortSpeechAudio();
+                        var endpoint=new SpeechEndpoint((experimental && assist!=null)||narrowTest);
+                        ShortSpeechAudio shortAudio=assist==null&&!narrowTest?null:new ShortSpeechAudio();
                         while (epoch.get()==generation && line.isOpen()) {
                             long beforeRead=discontinuity;
                             int n=line.read(frame,0,frame.length);
@@ -151,7 +165,26 @@ final class Microphone {
                             var matches=complete?dict.voice(result):List.<Names.Match>of();
                             String raw=complete?readText(result,"text"):partial;
                             if (complete) {
-                                if (shortAudio!=null) {
+                                if(narrowTest && shortAudio!=null){
+                                    var clip=shortAudio.clip();
+                                    shortAudio.reset();
+                                    if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
+                                        try{
+                                            long begin=System.nanoTime();
+                                            var narrow=ShortLabDecision.read(speech.shortLab(clip));
+                                            long millis=(System.nanoTime()-begin)/1_000_000L;
+                                            String broad=raw.isBlank()?"—":raw;
+                                            raw=broad+" / "+narrow.display()+" ("+millis+"ms)";
+                                            matches=narrow.accepted()?VoiceLabDecision.match(dict,narrow.word()):List.of();
+                                        }catch(RuntimeException | LinkageError ex){
+                                            raw="단음절 테스트 오류"; matches=List.of();
+                                            org.slf4j.LoggerFactory.getLogger("SayIt").warn("Short lab failed",ex);
+                                        }
+                                    }else{
+                                        raw=(raw.isBlank()?"—":raw)+" / 짧은 음성 없음";
+                                        matches=List.of();
+                                    }
+                                }else if (shortAudio!=null) {
                                     float[] clip=(experimental?VoiceLabDecision.needsSecond(raw,matches):matches.isEmpty())?shortAudio.clip():null;
                                     shortAudio.reset();
                                     if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity) {
