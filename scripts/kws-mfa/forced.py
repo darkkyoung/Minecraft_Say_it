@@ -56,7 +56,7 @@ def prepare(parquet, out):
     write_json(out/'coverage.json',stats)
     print(json.dumps(stats,ensure_ascii=False),flush=True)
 
-def consume(out, vosk):
+def consume(out, vosk, pretrained=None):
     from praatio import textgrid
     manifest=json.loads((out/'private-manifest.json').read_text())
     rng=np.random.default_rng(SEED)
@@ -113,6 +113,9 @@ def consume(out, vosk):
     if not clips:
         raise RuntimeError('No forced-aligned clips')
     train(clips,meta,out,vosk)
+    if pretrained is not None:
+        from pretrained import screen_clips
+        screen_clips(clips,meta,out,pretrained)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser()
@@ -120,9 +123,10 @@ if __name__=='__main__':
     p.add_argument('--out',type=Path,required=True)
     p.add_argument('--parquet',type=Path)
     p.add_argument('--vosk',type=Path)
+    p.add_argument('--pretrained',type=Path)
     a=p.parse_args()
     a.out.mkdir(parents=True,exist_ok=True)
     if a.stage=='prepare':
         prepare(a.parquet,a.out)
     else:
-        consume(a.out,a.vosk)
+        consume(a.out,a.vosk,a.pretrained)
