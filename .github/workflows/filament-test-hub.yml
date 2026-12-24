@@ -66,7 +66,13 @@ jobs:
           gradle-version: '9.8.0'
       - name: Compile standalone hub
         if: steps.resolve.outputs.skip != 'true'
-        run: gradle -p filament-test-hub/core jar --no-daemon --stacktrace
+        run: |
+          cd filament-test-hub
+          mkdir -p build/agent
+          javac -d build/agent agent/FilamentAgent.java
+          printf 'Premain-Class: filament.bridge.FilamentAgent\nCan-Redefine-Classes: true\n' > build/agent.mf
+          jar cfm core/src/main/resources/filament-agent.bin build/agent.mf -C build/agent .
+          gradle -p core jar --no-daemon --stacktrace
       - name: Stage exact private test adapters (no upstream edits)
         if: steps.resolve.outputs.skip != 'true'
         run: |
@@ -197,5 +203,5 @@ jobs:
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$HUB_SHA" --draft --prerelease --latest=false --title "FILAMENT Test Hub 26.4 — ${TAG:18:12}" --notes "Verified BountyHunter, BedDefense and Say It integration test pack. Standalone builds are unchanged. Download FILAMENT-Updater.zip to update the isolated test profile."
           fi
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" publish/filament-manifest.json publish/filament-test-26.4.zip publish/FILAMENT-Updater.zip --clobber
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" publish/filament-manifest.json publish/filament-test-26.4.zip publish/FILAMENT-Updater.zip publish/filament-hot.zip --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

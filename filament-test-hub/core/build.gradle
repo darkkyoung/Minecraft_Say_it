@@ -28,3 +28,8 @@ tasks.named('runClientGameTest') {
 tasks.named('processResources') {
     from('../updater') { include 'Update-Filament.ps1'; into 'filamenthub' }
 }
+
+tasks.named('runClientGameTest') {
+    jvmArgs "-javaagent:" + file("src/main/resources/filament-agent.bin").absolutePath
+    systemProperty 'filament.fixture', file('../filament-hot.zip').absolutePath
+}

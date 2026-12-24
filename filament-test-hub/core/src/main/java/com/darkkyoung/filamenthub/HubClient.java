@@ -13,11 +13,13 @@ import net.minecraft.world.level.storage.LevelStorageSource;
 public final class HubClient implements ClientModInitializer {
     static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("FILAMENT");
     private static Path storagePath;
+    private static boolean restored;
     @Override public void onInitializeClient(){
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
             if(mc.gui.screen() instanceof TitleScreen && isIdle(mc)){
                 ModeGate.clear();
                 HubKeys.drain();
+                if(!restored){restored=true;HotReload.restore();}
                 mc.gui.setScreen(new HubScreen());
             }
         });
@@ -35,6 +37,7 @@ public final class HubClient implements ClientModInitializer {
         return "";
     }
     static String displayVersion(ModeGate.Mode mode){
+        if(HotReload.active!=null)return HotReload.active.versions().get(mode.id);
         return FabricLoader.getInstance().getModContainer(mode.id)
             .map(m->m.getMetadata().getVersion().getFriendlyString().replaceFirst("-hub\\.1(?=\\+|$)",""))
             .orElse("미설치");
@@ -44,6 +47,7 @@ public final class HubClient implements ClientModInitializer {
     }
     static Path selectedStorage(){return storagePath;}
     static void select(Minecraft mc,HubScreen screen,ModeGate.Mode mode){
+        if(HubUpdates.status().state()==HubUpdates.State.APPLYING)return;
         if(!isIdle(mc)){screen.error("기존 월드 종료를 기다려 주세요.");return;}
         String missing=checkPack();
         if(!missing.isEmpty()){screen.error(missing);return;}

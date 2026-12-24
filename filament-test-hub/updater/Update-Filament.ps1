@@ -216,6 +216,13 @@ public static class FilamentProfileJson {
         try {return String.Equals(Path.GetFullPath(a).TrimEnd('\\','/'),Path.GetFullPath(b).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);}
         catch {return false;}
     }
+    static bool EnableAgent(Dictionary<string,object> profile) {
+        string args=Value(profile,"javaArgs") ?? "";
+        const string flag="-javaagent:filament-agent.jar";
+        if((" "+args+" ").Contains(" "+flag+" ")) return false;
+        profile["javaArgs"]=(args+" "+flag).Trim();
+        return true;
+    }
     public static string Prepare(string original,string directory,string version,string id,string name) {
         var doc=Parse(original);
         var profiles=Profiles(doc);
@@ -224,22 +231,22 @@ public static class FilamentProfileJson {
             var existing=entry as Dictionary<string,object>;
             if(existing==null || !SameDir(Value(existing,"gameDir"),directory))
                 throw new InvalidDataException("FILAMENT profile ID is already in use for another directory.");
-            if(Value(existing,"lastVersionId")==version && Value(existing,"type")=="custom" && !String.IsNullOrWhiteSpace(Value(existing,"name"))) return null;
+            if(!EnableAgent(existing) && Value(existing,"lastVersionId")==version && Value(existing,"type")=="custom" && !String.IsNullOrWhiteSpace(Value(existing,"name"))) return null;
             existing["lastVersionId"]=version;
             existing["type"]="custom";
             if(String.IsNullOrWhiteSpace(Value(existing,"name"))) existing["name"]=name;
         } else {
-            bool manual=false;
+            bool manual=false, changed=false;
             foreach(var pair in profiles) {
                 var p=pair.Value as Dictionary<string,object>;
                 if(p==null || !String.Equals(Value(p,"name"),name,StringComparison.OrdinalIgnoreCase)) continue;
-                if(SameDir(Value(p,"gameDir"),directory) && Value(p,"lastVersionId")==version) manual=true;
+                if(SameDir(Value(p,"gameDir"),directory) && Value(p,"lastVersionId")==version) {manual=true; changed |= EnableAgent(p);}
                 else throw new InvalidDataException("An existing '"+name+"' profile points elsewhere. Rename it manually and retry.");
             }
-            if(manual) return null;
+            if(manual) return changed ? Serializer().Serialize(doc) : null;
             profiles[id]=new Dictionary<string,object> {
                 {"name",name},{"type","custom"},{"gameDir",directory},{"lastVersionId",version},
-                {"icon","Grass"},{"created",DateTime.UtcNow.ToString("o")},{"lastUsed",DateTime.UtcNow.ToString("o")}
+                {"javaArgs","-javaagent:filament-agent.jar"},{"icon","Grass"},{"created",DateTime.UtcNow.ToString("o")},{"lastUsed",DateTime.UtcNow.ToString("o")}
             };
         }
         return Serializer().Serialize(doc);
@@ -257,6 +264,26 @@ public static class FilamentProfileJson {
 '@
 }
 
+function Install-FilamentAgent($root,$manifest) {
+    $entry=@($manifest.files | Where-Object { $_.name -like 'filamenthub-*.jar' })[0]
+    $core=Join-Path (Join-Path $root 'mods') $entry.name
+    Check-File $core $entry.sha256 $entry.size
+    $agent=Join-Path $root 'filament-agent.jar'
+    Assert-Plain $agent
+    $temp=$agent+'.'+[Guid]::NewGuid().ToString('N')
+    $zip=[IO.Compression.ZipFile]::OpenRead($core)
+    try {
+        $binary=$zip.GetEntry('filament-agent.bin')
+        if ($null -eq $binary -or $binary.Length -gt 1048576) { throw 'Missing FILAMENT agent. Install a Hot Reload release.' }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($binary,$temp)
+        if (Test-Path -LiteralPath $agent) {
+            if ((Hash $agent) -cne (Hash $temp)) {[IO.File]::Replace($temp,$agent,($agent+'.bak'))}
+        } else {[IO.File]::Move($temp,$agent)}
+    } finally {
+        $zip.Dispose()
+        if (Test-Path -LiteralPath $temp) {Remove-Item -LiteralPath $temp -Force}
+    }
+}
 function Register-LauncherProfile($minecraft,$root) {
     Assert-LauncherClosed
     Assert-Plain $minecraft
@@ -368,6 +395,7 @@ function Run-ProfileTests($temp) {
         $doc=Read-JsonObject $p $json
         $new=$doc['profiles'][$LauncherProfileKey]
         if ($new['name'] -cne $LauncherProfileName -or $new['lastVersionId'] -cne $FabricVersion -or !(Same-Directory $new['gameDir'] $instance) -or $doc['profiles'].Count -ne 5) {throw 'Profile was not registered correctly'}
+        if ($new['javaArgs'] -cne '-javaagent:filament-agent.jar') {throw 'Missing agent argument'}
         $check=[FilamentProfileJson]::Without([IO.File]::ReadAllText($p),$LauncherProfileKey)
         if ($check -cne [FilamentProfileJson]::Without($initial,$LauncherProfileKey)) {throw 'Unrelated launcher profile or setting changed'}
         $hashes+=Hash $p
@@ -392,7 +420,10 @@ function Run-ProfileTests($temp) {
     foreach ($p in $paths) {[IO.File]::WriteAllText($p,$manual)}
     $a=Hash $paths[0];$b=Hash $paths[1]
     Register-LauncherProfile $mc $instance
-    if ((Hash $paths[0]) -cne $a -or (Hash $paths[1]) -cne $b) {throw 'Manual profile changed'}
+    foreach ($p in $paths) {
+        $doc=Read-JsonObject $p $json
+        if ($doc['profiles'].Count -ne 5 -or $doc['profiles']['manual-filament']['javaArgs'] -cne '-javaagent:filament-agent.jar') {throw 'Manual profile agent missing'}
+    }
     Write-Host 'Launcher profile creation, repair, preservation and no-op passed'
 }
 
@@ -443,6 +474,9 @@ function Run-Tests {
             if ((Install-Pack $realRoot (Join-Path $PackDirectory $real.archive.name) $real) -ne 'updated' -or !(Test-Installed $realRoot $real)) {
                 throw 'Production pack verification failed'
             }
+            Install-FilamentAgent $realRoot $real
+            Install-FilamentAgent $realRoot $real
+            if (!(Test-Path -LiteralPath (Join-Path $realRoot 'filament-agent.jar'))) {throw 'Agent install failed'}
             Write-Host 'Production pack install passed'
         }
         $validRelease=[pscustomobject]@{draft=$false;tag_name=$Prefix+('a'*64);assets=@(
@@ -542,7 +576,7 @@ try {
         Install-VoiceModel $root
         if (Test-Installed $root $m) {
             Write-Host 'FILAMENT is already up to date.'
-            if (!$FromGame) {Register-LauncherProfile (Split-Path -Parent $root) $root}
+            if (!$FromGame) {Install-FilamentAgent $root $m; Register-LauncherProfile (Split-Path -Parent $root) $root}
             Start-OfficialLauncher
             Notify-GameUpdate "FILAMENT is already up to date. Select FILAMENT 26.4 and press Play."
             exit 0
@@ -552,7 +586,7 @@ try {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/filament-test-26.4.zip" -OutFile $archive -Headers $headers -TimeoutSec 300
         $result=Install-Pack $root $archive $m
         Write-Host "FILAMENT: $result"
-        if (!$FromGame) {Register-LauncherProfile (Split-Path -Parent $root) $root}
+        if (!$FromGame) {Install-FilamentAgent $root $m; Register-LauncherProfile (Split-Path -Parent $root) $root}
         Write-Host "Open Fabric 26.4 FILAMENT in Minecraft Launcher. Game directory: $root"
         Start-OfficialLauncher
         Notify-GameUpdate "FILAMENT update complete. Select FILAMENT 26.4 and press Play."

@@ -33,5 +33,7 @@ with urllib.request.urlopen(url,timeout=60) as response, (mods/fabric).open("wb"
 with zipfile.ZipFile(mods/fabric) as z:
     api=json.loads(z.read("fabric.mod.json"))
     assert api["id"]=="fabric-api" and api["version"]=="0.169.3+26.4"
+from hot import build
+build(root,mods)
 shutil.copyfile(root/"README.md",dist/"README.md")
 (dist/"SHA256SUMS.txt").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest()+"  mods/"+p.name+"\n" for p in sorted(mods.glob("*.jar"))))

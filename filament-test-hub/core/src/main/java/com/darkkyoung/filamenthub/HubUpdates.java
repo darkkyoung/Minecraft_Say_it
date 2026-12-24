@@ -29,10 +29,10 @@ final class HubUpdates {
     private static final ExecutorService WORKER=Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"FILAMENT-update-check");t.setDaemon(true);return t;});
     private static final AtomicBoolean IN_FLIGHT=new AtomicBoolean();
     private static final String INSTALLED=readTag();
-    private static final boolean SUPPORTED=checkSupported();
-    enum State { CHECKING, CURRENT, AVAILABLE, OFFLINE, UNKNOWN, DISABLED }
+    private static volatile Release latestRelease;
+    enum State { CHECKING, CURRENT, AVAILABLE, OFFLINE, UNKNOWN, DISABLED, APPLYING, RESTART, FAILED, APPLIED }
     record Status(State state,String tag) {}
-    record Release(String tag,Instant published) {}
+    record Release(String tag,Instant published,String digest) {}
     private static volatile Status status=new Status(State.UNKNOWN,"");
     private HubUpdates(){}
 
@@ -56,7 +56,8 @@ final class HubUpdates {
         CompletableFuture.runAsync(()->{
             try {
                 var newest=latest();
-                status=new Status(newest.tag.equals(INSTALLED)?State.CURRENT:State.AVAILABLE,newest.tag);
+                latestRelease=newest;
+                status=new Status(newest.tag.equals(currentTag())?State.CURRENT:State.AVAILABLE,newest.tag);
             } catch(Exception ex){
                 HubClient.LOG.warn("FILAMENT update check unavailable: {}",ex.toString());
                 status=new Status(State.OFFLINE,"");
@@ -96,6 +97,7 @@ final class HubUpdates {
                 JsonObject obj=row.getAsJsonObject();
                 String tag=obj.get("tag_name").getAsString();
                 if(!TAG.matcher(tag).matches() || obj.get("draft").getAsBoolean())continue;
+                String digest="";
                 boolean manifest=false,pack=false,updater=false;
                 for(var item:obj.getAsJsonArray("assets")){
                     var asset=item.getAsJsonObject();
@@ -105,44 +107,44 @@ final class HubUpdates {
                         manifest=asset.get("digest").getAsString().matches("sha256:[0-9a-f]{64}")
                             && asset.get("size").getAsLong()>0 && asset.get("size").getAsLong()<=65536;
                     }
+                    if("filament-hot.zip".equals(name)&&asset.has("digest")&&!asset.get("digest").isJsonNull()&&asset.get("digest").getAsString().matches("sha256:[a-f0-9]{64}"))digest=asset.get("digest").getAsString().substring(7);
                     if("filament-test-26.4.zip".equals(name))pack=true;
                     if("FILAMENT-Updater.zip".equals(name))updater=true;
                 }
                 if(!manifest || !pack || !updater)continue;
-                Release candidate=new Release(tag,Instant.parse(obj.get("published_at").getAsString()));
+                Release candidate=new Release(tag,Instant.parse(obj.get("published_at").getAsString()),digest);
                 if(best==null || candidate.published.isAfter(best.published))best=candidate;
             } catch(RuntimeException invalid){/* Ignore entries outside the release contract. */}
         }
         return best;
     }
 
-    static boolean supported(){return SUPPORTED;}
-    private static boolean checkSupported(){
-        if(!System.getProperty("os.name","").toLowerCase(Locale.ROOT).contains("windows"))return false;
-        String appData=System.getenv("APPDATA");
-        if(appData==null)return false;
-        try{return FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize().equals(
-                Path.of(appData,".minecraft","filament-test-26.4").toAbsolutePath().normalize());}
-        catch(RuntimeException ex){return false;}
-    }
-
-    /** Start only the updater shipped in the currently installed verified hub.
-     * It waits for this JVM to exit, checks the chosen published manifest and hashes,
-     * then atomically replaces only the pack. No authentication data is read or copied. */
-    static void launch(String tag) throws Exception {
-        if(!supported() || !TAG.matcher(tag).matches())throw new IllegalStateException("Unsupported updater target");
-        Path script=Files.createTempFile("FILAMENT-Update-",".ps1");
-        try(InputStream in=HubUpdates.class.getResourceAsStream("/filamenthub/Update-Filament.ps1")){
-            if(in==null)throw new IllegalStateException("Updater resource missing");
-            Files.copy(in,script,StandardCopyOption.REPLACE_EXISTING);
-            String windows=System.getenv("SystemRoot");
-            if(windows==null)throw new IllegalStateException("Windows directory missing");
-            Path exe=Path.of(windows,"System32","WindowsPowerShell","v1.0","powershell.exe");
-            Path log=Files.createTempFile("FILAMENT-Update-",".log");
-            new ProcessBuilder(exe.toString(),"-NoLogo","-NoProfile","-ExecutionPolicy","Bypass","-File",script.toString(),
-                "-FromGame","-GamePid",Long.toString(ProcessHandle.current().pid()),"-ExpectedTag",tag)
-                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
-            HubClient.LOG.info("FILAMENT updater started: {}",log);
-        } catch(Exception ex){Files.deleteIfExists(script);throw ex;}
+    static String currentTag(){return HotReload.active==null?INSTALLED:HotReload.active.tag();}
+    static void applyAsync(net.minecraft.client.Minecraft mc,HubScreen screen){
+        var target=latestRelease;
+        if(target==null||!IN_FLIGHT.compareAndSet(false,true))return;
+        status=new Status(State.APPLYING,target.tag);
+        CompletableFuture.supplyAsync(()->{
+            try{return HotReload.read(HotReload.download(target.tag,target.digest),target.tag,target.digest);}
+            catch(Exception ex){throw new java.util.concurrent.CompletionException(ex);}
+        },WORKER).whenComplete((patch,failure)->mc.execute(()->{
+            try{
+                if(failure!=null){
+                    HubClient.LOG.warn("Hot update unavailable",failure);
+                    status=new Status(failure.getCause() instanceof UnsupportedOperationException?State.RESTART:State.FAILED,target.tag);
+                    return;
+                }
+                if(!(mc.gui.screen() instanceof HubScreen)||!HubClient.isIdle(mc)||ModeGate.selected()!=null){
+                    status=new Status(State.AVAILABLE,target.tag);return;
+                }
+                HotReload.apply(patch);
+                try{HotReload.remember(target.tag,target.digest);}
+                catch(Exception ex){HubClient.LOG.warn("Applied for this session only",ex);screen.error("이번 실행에만 적용됨 · 캐시 저장 실패");}
+                status=new Status(State.APPLIED,target.tag);
+            }catch(Exception | LinkageError ex){
+                HubClient.LOG.warn("Full pack required",ex);
+                status=new Status(State.RESTART,target.tag);
+            }finally{IN_FLIGHT.set(false);}
+        }));
     }
 }

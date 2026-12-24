@@ -46,7 +46,55 @@ public final class HubClientTest implements FabricClientGameTest {
             }
         } catch(Exception e) { throw new AssertionError("Say It audio engine failed in an empty FILAMENT profile",e); }
     }
+    private static void verifyReload(){
+        try{
+            var file=Path.of(System.getProperty("filament.fixture"));
+            var bytes=java.nio.file.Files.readAllBytes(file);
+            String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+            check(HotReload.ready(),"Agent not loaded");
+            var base=HotReload.base();
+            check(HotReload.read(file,base.tag(),sha).code().isEmpty(),"Baseline differs");
+            try { HotReload.read(file,base.tag(),"0".repeat(64)); throw new AssertionError("Bad digest accepted"); }
+            catch(java.io.IOException expected){}
+            String name="com.darkkyoung.sayit.Microphone";
+            var cls=Class.forName(name);
+            var ctor=cls.getDeclaredConstructor();ctor.setAccessible(true);
+            Object mic=ctor.newInstance();
+            var label=cls.getDeclaredMethod("listeningLabel");label.setAccessible(true);
+            String before=(String)label.invoke(mic);
+            var changed=java.nio.file.Files.createTempFile("filament-test-", ".zip");
+            try(var input=new java.util.zip.ZipFile(file.toFile());
+                var output=new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(changed))){
+                var index=base;
+                for(var entry:java.util.Collections.list(input.entries())){
+                    String key=entry.getName();
+                    if(key.equals("index.json"))continue;
+                    var code=input.getInputStream(entry).readAllBytes();
+                    if(key.equals(name.replace('.','/')+".class")){
+                        byte[] from=before.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        byte[] to="패치 중".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        check(from.length==to.length,"Fixture label size changed");
+                        int offset=java.nio.ByteBuffer.wrap(code).position();
+                        for(;offset<=code.length-from.length;offset++)if(java.util.Arrays.equals(code,offset,offset+from.length,from,0,from.length))break;
+                        System.arraycopy(to,0,code,offset,to.length);
+                        index.classes().put(key,java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(code)));
+                    }
+                    output.putNextEntry(new java.util.zip.ZipEntry(key));output.write(code);output.closeEntry();
+                }
+                output.putNextEntry(new java.util.zip.ZipEntry("index.json"));
+                output.write(new com.google.gson.Gson().toJson(index).getBytes(java.nio.charset.StandardCharsets.UTF_8));output.closeEntry();
+            }
+            var hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(changed)));
+            HotReload.apply(HotReload.read(changed,base.tag(),hash));
+            check(label.invoke(mic).equals("패치 중"),"Existing object still using stale code");
+            HotReload.apply(HotReload.read(file,base.tag(),sha));
+            check(label.invoke(mic).equals(before),"Rollback failed");
+            java.nio.file.Files.delete(changed);
+            System.out.println("FILAMENT same JVM Say It hot reload and rollback passed");
+        }catch(Exception e){throw new AssertionError("Hot reload failed",e);}
+    }
     @Override public void runTest(ClientGameTestContext c){
+        verifyReload();
         verifyVoiceBootstrap();
         check(HubUpdates.installedTag().matches("filament-hub-26.4-[0-9a-f]{64}"),"Missing immutable hub fingerprint");
         var rows=new com.google.gson.JsonArray();

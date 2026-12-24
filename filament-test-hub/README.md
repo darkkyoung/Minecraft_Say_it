@@ -33,17 +33,19 @@ JARs require the matching Hub and must not replace the normal standalone builds.
 5. The hub displays the loaded component versions. Each time the hub returns from
    a world (and on first opening), a bounded asynchronous request looks for a
    newer verified FILAMENT release. An offline/rate-limited check never disables
-   gameplay. Selecting the update action starts the pack-contained Windows
-   updater, closes Minecraft, waits for that Java process to exit, verifies and
-   swaps the five JARs, then opens the official launcher. Select FILAMENT 26.4
-   and click Play; it does not copy authentication arguments or bypass login.
-   The standalone CMD updater remains a fallback (close Minecraft and the launcher first).
-   If nothing changed, it leaves the files alone. When a new pack is verified,
-   it downloads and checks the entire pack and each JAR, then swaps only the mods
-   directory, retaining a backup. Fabric cannot hot-reload mod binaries.
-   The updater is not a background process. It adds/repairs only its dedicated
-   installation entry, backs up launcher profile JSON when changed, and preserves
-   existing unrelated entries and settings.
+   gameplay. Run the latest CMD once with Minecraft and the official launcher
+   closed. It extracts filament-agent.jar from the verified core and adds
+   -javaagent:filament-agent.jar only to the FILAMENT installation. A manual
+   installation without this option can still play, but cannot apply patches.
+   Return to the hub after closing the world and select Hot Reload. Only the
+   small filament-hot.zip is downloaded and verified against the GitHub asset
+   digest. Method changes are applied together via JVM class redefinition.
+   An accepted patch is cached per base build and restored on the next hub visit
+   after launch. Remove .filament-hot with the game closed to reset the cache.
+   Unsupported changes keep the running game open. For a changed hub, resources,
+   mixins, dependencies or class structure, run the latest updater manually after
+   quitting. Existing static state and initialization callbacks are not rerun.
+   Only use this profile for trusted development builds.
 
 Singleplayer local test only. Registry objects and assets remain loaded for all three
 mods; active gameplay hooks, startup UI, HUD and shared keys are selected per mode.

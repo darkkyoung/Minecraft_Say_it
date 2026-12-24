@@ -24,3 +24,5 @@ manifest={**lock,"tag":tag,"runId":int(os.environ["GITHUB_RUN_ID"]),"files":file
 with zipfile.ZipFile(publish/"FILAMENT-Updater.zip","w",zipfile.ZIP_DEFLATED) as z:
     for p in (root/"updater").iterdir():
         if p.name in {"FILAMENT-Update.cmd","Update-Filament.ps1","README.txt"}:z.write(p,p.name)
+import shutil
+shutil.copyfile(root/"filament-hot.zip",publish/"filament-hot.zip")
