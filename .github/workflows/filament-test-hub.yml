@@ -108,6 +108,7 @@ jobs:
           gradle downloadAssets --no-daemon
           xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon --stacktrace | tee client.log
           grep -F 'FILAMENT switch BOUNTY -> BED -> SAY -> BOUNTY passed' client.log
+          grep -F 'FILAMENT fresh profile Vosk model bootstrap and live short decoder passed' client.log
       - name: Upload verified test pack
         if: steps.resolve.outputs.skip != 'true'
         uses: actions/upload-artifact@v4

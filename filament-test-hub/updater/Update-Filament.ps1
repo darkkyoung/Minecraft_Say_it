@@ -35,6 +35,45 @@ function Get-Manifest($m) {
     foreach ($id in $Names) { if (!$seen.ContainsKey($id)) { throw "Missing mod: $id" } }
     return $m
 }
+# The ordinary Say It installer supplies this separate model. FILAMENT must
+# provision it in its own isolated config; never access other profiles.
+$VoiceName = 'vosk-model-small-ko-0.22'
+$VoiceHash = 'eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989'
+function Test-VoiceModel($root) {
+    $config=Join-Path $root 'config'
+    $say=Join-Path $config 'sayit'
+    $model=Join-Path $say $VoiceName
+    $zip=Join-Path $say ($VoiceName+'.zip')
+    foreach ($p in @($config,$say,$model,$zip)) {Assert-Plain $p}
+    $am=Join-Path $model 'am'
+    $graph=Join-Path $model 'graph'
+    $marker=Join-Path $model '.ready'
+    foreach ($p in @($am,$graph,$marker,(Join-Path $am 'final.mdl'),(Join-Path $graph 'Gr.fst'))) {Assert-Plain $p}
+    if ((Test-Path -LiteralPath $marker -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $am 'final.mdl') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $graph 'Gr.fst') -PathType Leaf) -and
+        ([IO.File]::ReadAllText($marker).Trim() -ceq $VoiceHash)) {return $true}
+    return ((Test-Path -LiteralPath $zip -PathType Leaf) -and (Hash $zip) -ceq $VoiceHash)
+}
+function Install-VoiceModel($root) {
+    if (Test-VoiceModel $root) {return}
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    $say=Join-Path (Join-Path $root 'config') 'sayit'
+    New-Item -ItemType Directory -Path $say -Force | Out-Null
+    $zip=Join-Path $say ($VoiceName+'.zip')
+    $temp=Join-Path $say ('.filament-voice-'+[Guid]::NewGuid().ToString('N')+'.part')
+    try {
+        Write-Host 'Downloading Say It Korean voice model (one-time setup)...'
+        Invoke-WebRequest -UseBasicParsing -Uri "https://alphacephei.com/vosk/models/$VoiceName.zip" -OutFile $temp -TimeoutSec 300
+        if ((Get-Item -LiteralPath $temp).Length -gt 104857600 -or (Hash $temp) -cne $VoiceHash) {throw 'Voice model checksum mismatch'}
+        Assert-Plain $zip
+        if (Test-Path -LiteralPath $zip -PathType Leaf) { [IO.File]::Replace($temp,$zip,($zip+'.filament-backup-'+[Guid]::NewGuid().ToString('N'))) }
+        else { [IO.File]::Move($temp,$zip) }
+        Write-Host 'Say It Korean voice model verified.'
+    } finally {
+        if (Test-Path -LiteralPath $temp) {Remove-Item -LiteralPath $temp -Force}
+    }
+}
 function Assert-Profile($root) {
     # Do not follow a junction/symlink or touch a populated non-FILAMENT mods directory.
     Assert-Plain (Split-Path -Parent $root)
@@ -420,6 +459,21 @@ function Run-Tests {
         $failed=$false;try {Wait-ForGameExit} catch {$failed=$true}
         if (!$failed) {throw 'Invalid update PID accepted'}
         $script:GamePid=0; $script:ExpectedTag=''
+        $voiceRoot=Join-Path $temp 'voice-profile'
+        if (Test-VoiceModel $voiceRoot) {throw 'Missing voice model accepted'}
+        $voiceDir=Join-Path (Join-Path $voiceRoot 'config') 'sayit'
+        New-Item -ItemType Directory -Path $voiceDir -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $voiceDir ($VoiceName+'.zip')),'bad archive')
+        if (Test-VoiceModel $voiceRoot) {throw 'Corrupt voice model accepted'}
+        $model=Join-Path $voiceDir $VoiceName
+        New-Item -ItemType Directory -Path (Join-Path $model 'am'),(Join-Path $model 'graph') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $model 'am/final.mdl'),'fixture')
+        [IO.File]::WriteAllText((Join-Path $model 'graph/Gr.fst'),'fixture')
+        [IO.File]::WriteAllText((Join-Path $model '.ready'),$VoiceHash)
+        if (!(Test-VoiceModel $voiceRoot)) {throw 'Extracted voice model not reused'}
+        Install-VoiceModel $voiceRoot # Must not download or alter existing model.
+        if ([IO.File]::ReadAllText((Join-Path $voiceDir ($VoiceName+'.zip'))) -cne 'bad archive') {throw 'Ready model caused unnecessary download'}
+        Write-Host 'Voice model presence, checksum rejection and ready-cache reuse passed'
         Run-ProfileTests $temp
         Write-Host 'FILAMENT updater self-test passed' 
     } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
@@ -485,6 +539,7 @@ try {
         Check-File $manifestPath $asset.digest.Substring(7) $asset.size
         $m=Get-Manifest (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
         if ($m.tag -cne $release.tag_name) { throw 'Release/manifest mismatch' }
+        Install-VoiceModel $root
         if (Test-Installed $root $m) {
             Write-Host 'FILAMENT is already up to date.'
             if (!$FromGame) {Register-LauncherProfile (Split-Path -Parent $root) $root}

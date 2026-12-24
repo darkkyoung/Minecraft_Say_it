@@ -15,7 +15,39 @@ public final class HubClientTest implements FabricClientGameTest {
         var result=connection.commandSuggestions().parse(command,connection.getSuggestionsProvider()).parseResults();
         return !result.getReader().canRead() && result.getContext().getCommand()!=null;
     }
+    private static void verifyVoiceBootstrap() {
+        // Exercise the real installed Say It JAR, not a fake model fixture.
+        // No physical audio device is available on CI; drive PCM directly through
+        // the production Vosk decoder and the guarded short-syllable decoder.
+        try {
+            Path config = java.nio.file.Files.createTempDirectory(Path.of("").toAbsolutePath(), "filament-voice-test-");
+            try {
+                var speech = Class.forName("com.darkkyoung.sayit.KoreanSpeech");
+                var ctor = speech.getDeclaredConstructor(Path.class, java.util.Set.class, java.util.Set.class);
+                ctor.setAccessible(true);
+                try (var decoder = (AutoCloseable)ctor.newInstance(config, java.util.Set.of("돌", "문", "물", "눈", "흙", "철", "금", "잎"), java.util.Set.of())) {
+                    var prepare = speech.getDeclaredMethod("prepareShortLab"); prepare.setAccessible(true); prepare.invoke(decoder);
+                    var accept = speech.getDeclaredMethod("accept", byte[].class, int.class); accept.setAccessible(true);
+                    accept.invoke(decoder, new byte[1280], 1280);
+                    var finish = speech.getDeclaredMethod("finish"); finish.setAccessible(true);
+                    check(finish.invoke(decoder) instanceof String, "Vosk did not return text JSON");
+                    var shortLab = speech.getDeclaredMethod("shortLab", float[].class); shortLab.setAccessible(true);
+                    check(shortLab.invoke(decoder, new float[8000]) instanceof String, "Short decoder did not return text JSON");
+                }
+                check(java.nio.file.Files.isRegularFile(config.resolve("vosk-model-small-ko-0.22/.ready")), "Missing model setup marker");
+                check(java.nio.file.Files.isRegularFile(config.resolve("vosk-model-small-ko-0.22.zip")), "Missing verified archive");
+                // A second start must work with the already extracted local model.
+                try (var decoder = (AutoCloseable)ctor.newInstance(config, java.util.Set.of("돌", "문"), java.util.Set.of())) { }
+                System.out.println("FILAMENT fresh profile Vosk model bootstrap and live short decoder passed");
+            } finally {
+                try(var paths = java.nio.file.Files.walk(config)) {
+                    for(var path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(path);
+                }
+            }
+        } catch(Exception e) { throw new AssertionError("Say It audio engine failed in an empty FILAMENT profile",e); }
+    }
     @Override public void runTest(ClientGameTestContext c){
+        verifyVoiceBootstrap();
         check(HubUpdates.installedTag().matches("filament-hub-26.4-[0-9a-f]{64}"),"Missing immutable hub fingerprint");
         var rows=new com.google.gson.JsonArray();
         for(int i=0;i<3;i++){

@@ -124,6 +124,19 @@ def bed(t):
     t.after("mixin/BossBarLayoutMixin.java","private int beddefense$reserveTop(int vanilla){","return vanilla;")
 
 def say(t):
+    # The standalone launcher installs Vosk separately; an isolated hub profile
+    # has no such model. Old updater clients must also be able to repair it.
+    t.replace("ModelFiles.java", 'if (!Files.isRegularFile(zip)) throw new IOException("런처에서 음성 모델을 설치해 주세요.");',
+              'if (!Files.isRegularFile(zip)) HubVoiceModel.install(root,zip);')
+    adapter=Path(__file__).resolve().parent.parent/"adapters/HubVoiceModel.java"
+    destination=t.file("HubVoiceModel.java")
+    if destination.exists(): raise RuntimeError("Existing HubVoiceModel adapter")
+    destination.write_text(adapter.read_text())
+    # The live short-syllable decoder is part of Vosk. Do not implicitly
+    # download the optional 239 MB hybrid model on a new test profile.
+    t.replace("VoicePreference.java", "catch(IOException ex) { return true; }", "catch(IOException ex) { return false; }")
+    t.replace("Microphone.java", 'error="마이크 오류"; errorAt=System.nanoTime();',
+              'error=ex instanceof java.io.IOException ? "음성 모델 오류" : "마이크 오류"; errorAt=System.nanoTime();')
     p="SayIt.java"
     t.after(p,"ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(request,ctx)->{")
     t.ref(p,"(request,ctx)->submitVoice(ctx.player(),request.matches())",

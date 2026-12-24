@@ -22,8 +22,11 @@ JARs require the matching Hub and must not replace the normal standalone builds.
    Do not install ordinary standalone JARs in the test directory.
 3. Start this profile. Select the mode from the FILAMENT title menu, then create/open
    that mode's own test world. Returning to title saves/closes the old world; click
-   a different mode. There is no process restart. The first Say It voice model setup
-   may need the normal model download.
+   a different mode. There is no process restart. The updater now installs the pinned Korean Vosk model once into this profile
+   before starting Minecraft. Older updater clients can also obtain the model
+   on the first Say It microphone initialization. Subsequent starts use the
+   local extracted model. The optional Hybrid model is opt-in for a new
+   FILAMENT profile; live short-syllable recognition remains enabled.
 4. Leave the current world before choosing another mode. Do not use original saves
    in the test profile. All saves are under `filament-worlds/<mode>/saves`, with
    independent vanilla storage sources. Regular `saves` is not imported.
@@ -63,6 +66,8 @@ Say It switches to compatible main only when its version supersedes the preview.
 The exact immutable revisions are recorded in each release manifest. Only 26.4 with
 the compatible loader/API is accepted. Changes to mode-gating anchors or registered
 hook inventory stop publication until reviewed. The real Minecraft switching test
-and Windows PowerShell updater tests must pass; an unchanged fingerprint skips
+and Windows PowerShell updater tests must pass. The actual Say It Vosk model
+bootstrap and short decoder are tested in an empty profile with PCM silence; a
+physical microphone is not exercised. An unchanged fingerprint skips
 the build. Other launcher profiles and saves are not migrated. If a source moves to a
 new development branch, update scripts/resolve.py explicitly.
