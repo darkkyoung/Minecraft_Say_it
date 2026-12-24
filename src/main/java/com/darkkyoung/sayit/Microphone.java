@@ -119,7 +119,7 @@ final class Microphone {
                 if (epoch.get()!=generation) return;
                 try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments());
                      var assist=wantAssist?openAssist(config,generation,dispatch):null) {
-                    boolean adaptive=choice==Mode.LIVE || (choice==Mode.TEST&&!experimental&&!narrowTest);
+                    boolean adaptive=choice==Mode.LIVE||(choice==Mode.TEST&&!experimental&&!narrowTest);
                     boolean liveShort=adaptive;
                     if(narrowTest) speech.prepareShortLab();
                     else if(liveShort) {
@@ -143,12 +143,19 @@ final class Microphone {
                         byte[] frame=new byte[1280];
                         int partialCounter=0;
                         boolean hasPartial=false;
+                        String lastPartial="";
                         boolean assistUsable=assist!=null;
                         var endpoint=new SpeechEndpoint((experimental && assist!=null)||narrowTest);
-                        var live=adaptive ? new LiveSpeechPipeline(speech,assist,dict,liveShort,
-                            ex->org.slf4j.LoggerFactory.getLogger("SayIt").warn("Live short decoder failed; keeping Vosk active.",ex),
-                            ex->reportAssistFailure(generation,dispatch,ex)) : null;
-                        ShortSpeechAudio shortAudio=live!=null||assist==null&&!narrowTest?null:new ShortSpeechAudio();
+                        ShortSpeechAudio shortAudio=adaptive||(assist==null&&!narrowTest&&!liveShort)?null:new ShortSpeechAudio();
+                        // Keep this worker's existing JVM class/lambda schema for FILAMENT hot reload.
+                        // Adaptive gate, pre-roll and guarded consensus use bounded worker-local state.
+                        int[] histogram=new int[48], history=new int[100];
+                        int historyCount=0, historyCursor=0, onsetRun=0, voiceMs=0, strongMs=0, spanMs=0, quietMs=0;
+                        boolean gateActive=false, overflow=false;
+                        float onset=0, release=0, baseAtOnset=0;
+                        byte[] pre=new byte[120*32], first=new byte[120*32+1280],
+                            captured=new byte[(120+760+320+80)*32];
+                        int preSize=0,capturedSize=0;
                         while (epoch.get()==generation && line.isOpen()) {
                             long beforeRead=discontinuity;
                             int n=line.read(frame,0,frame.length);
@@ -156,92 +163,243 @@ final class Microphone {
                             long stamp=discontinuity;
                             if (muted || paused || stamp!=lastReset || stamp!=beforeRead) {
                                 if (stamp!=lastReset) {
-                                    if(live!=null)live.resetInput();
-                                    else speech.reset();
+                                    speech.reset();
                                     endpoint.resetInput();
                                     if(shortAudio!=null) shortAudio.reset();
+                                    java.util.Arrays.fill(histogram,0);
+                                    historyCount=historyCursor=onsetRun=voiceMs=strongMs=spanMs=quietMs=0;
+                                    gateActive=overflow=false;preSize=capturedSize=partialCounter=0;
                                     hasPartial=false;
+                                    lastPartial="";
                                     lastReset=stamp;
                                 }
                                 continue;
                             }
                             float volume=AudioMeter.level(frame,n);
-                            if(live!=null){
-                                var output=live.accept(frame,n,()->epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity);
-                                dispatch.accept(()->{
-                                    if(epoch.get()!=generation||muted||paused||stamp!=discontinuity)return;
-                                    showFrame(volume,output.raw(),output.complete(),!output.matches().isEmpty());
-                                    if(choice==Mode.LIVE&&output.complete()&&!output.matches().isEmpty())submit.accept(output.matches());
-                                });
-                                continue;
-                            }
-                            endpoint.update(frame,n,volume);
-                            if(shortAudio!=null) shortAudio.accept(frame,n);
-                            String result=speech.accept(frame,n), partial="";
-                            // Partial text may accelerate the endpoint, never select a block to erase.
-                            if (result==null && ++partialCounter%2==0) {
-                                partial=readText(speech.partial(),"partial");
-                                hasPartial=!partial.isBlank();
-                            }
-                            if (result==null && endpoint.ready(hasPartial)) result=speech.finish();
-                            boolean complete=result!=null;
-                            var matches=complete?dict.voice(result):List.<Names.Match>of();
-                            String raw=complete?readText(result,"text"):partial;
-                            if (complete) {
-                                if(narrowTest && shortAudio!=null){
-                                    var clip=shortAudio.clip();
-                                    shortAudio.reset();
-                                    if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
-                                        try{
-                                            long begin=System.nanoTime();
-                                            var narrow=ShortLabDecision.read(speech.shortLab(clip));
-                                            long millis=(System.nanoTime()-begin)/1_000_000L;
-                                            String broad=raw.isBlank()?"—":raw;
-                                            raw=broad+" / "+narrow.display()+" ("+millis+"ms)";
-                                            matches=narrow.accepted()?VoiceLabDecision.match(dict,narrow.word()):List.of();
-                                        }catch(RuntimeException | LinkageError ex){
-                                            raw="단음절 테스트 오류"; matches=List.of();
-                                            org.slf4j.LoggerFactory.getLogger("SayIt").warn("Short lab failed",ex);
-                                        }
-                                    }else{
-                                        raw=(raw.isBlank()?"—":raw)+" / 짧은 음성 없음";
-                                        matches=List.of();
+                            boolean complete=false;
+                            List<Names.Match> matches=List.of();
+                            String raw="";
+                            if(adaptive){
+                                // Causal 10 ms energy windows with a one-second lower-envelope floor.
+                                boolean wasActive=gateActive;
+                                for(int offset=0;offset+1<n;offset+=320){
+                                    int size=Math.min(320,n-offset),ms=size/32;
+                                    if(ms<=0)continue;
+                                    float sample=AudioMeter.level(frame,offset,size);
+                                    int bin=Math.min(47,Math.max(0,(int)(sample*47)));
+                                    if(historyCount==100)histogram[history[historyCursor]]--;
+                                    else historyCount++;
+                                    history[historyCursor]=bin;histogram[bin]++;
+                                    historyCursor=(historyCursor+1)%100;
+                                    int rank=(historyCount-1)/3,total=0;
+                                    float floor=0;
+                                    for(int i=0;i<48;i++){
+                                        total+=histogram[i];
+                                        if(total>rank){floor=i/47f;break;}
                                     }
-                                }else if (shortAudio!=null) {
-                                    boolean useAssist=assistUsable && (experimental?VoiceLabDecision.needsSecond(raw,matches):matches.isEmpty());
-                                    float[] clip=useAssist?shortAudio.clip():null;
-                                    shortAudio.reset();
-                                    if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity) {
-                                        if(useAssist && (experimental || matches.isEmpty())
-                                                && epoch.get()==generation && !muted && !paused && stamp==discontinuity) try {
-                                            if(experimental) {
-                                                String heard=assist.transcribeSpeech(clip);
-                                                matches=VoiceLabDecision.decide(dict,raw,matches,heard);
-                                                if(!heard.isBlank())raw=raw.isBlank()?heard:raw+" / "+heard;
-                                            }else {
-                                                String heard=assist.transcribe(clip);
-                                                if(!heard.isEmpty()) {
-                                                    matches=dict.voice("{\"text\":\"흙\"}").stream()
-                                                        .map(m->new Names.Match(heard,m.ids())).toList();
-                                                    if(!matches.isEmpty()) raw=heard;
+                                    if(!gateActive){
+                                        float base=historyCount<8?Math.min(.22f,Math.max(.08f,floor)):floor;
+                                        float trigger=Math.min(.92f,Math.max(.13f,base+.19f+Math.min(.08f,base*.5f)));
+                                        if(sample>=trigger){
+                                            onsetRun+=ms;
+                                            if(onsetRun>=20){
+                                                gateActive=true;onset=trigger;baseAtOnset=base;
+                                                release=Math.min(.89f,Math.max(.06f,base+.12f+Math.min(.08f,base*.5f)));
+                                                voiceMs=strongMs=spanMs=onsetRun;quietMs=0;
+                                            }
+                                        }else onsetRun=0;
+                                    }else{
+                                        float adjusted=Math.min(Math.max(.24f,baseAtOnset),floor);
+                                        float base=Math.max(baseAtOnset,adjusted);
+                                        release=Math.min(.89f,Math.max(.06f,base+.12f+Math.min(.08f,base*.5f)));
+                                        if(sample>=release){
+                                            spanMs+=quietMs+ms;quietMs=0;voiceMs+=ms;
+                                            if(sample>=onset)strongMs+=ms;
+                                        }else quietMs+=ms;
+                                    }
+                                }
+                                if(!gateActive){
+                                    // Preserve the consonant attack even before onset, without idle inference.
+                                    int keep=Math.min(preSize,Math.max(0,pre.length-n));
+                                    if(keep>0)System.arraycopy(pre,preSize-keep,pre,0,keep);
+                                    int copy=Math.min(n,pre.length);
+                                    System.arraycopy(frame,n-copy,pre,keep,copy);preSize=keep+copy;
+                                }else{
+                                    byte[] input=frame;int inputSize=n;
+                                    if(!wasActive){
+                                        System.arraycopy(pre,0,first,0,preSize);
+                                        System.arraycopy(frame,0,first,preSize,n);
+                                        input=first;inputSize=preSize+n;preSize=0;
+                                    }
+                                    if(overflow||capturedSize+inputSize>captured.length)overflow=true;
+                                    else{
+                                        System.arraycopy(input,0,captured,capturedSize,inputSize);
+                                        capturedSize+=inputSize;
+                                    }
+                                    String result=speech.accept(input,inputSize);
+                                    if(result==null&&++partialCounter%2==0){
+                                        raw=readText(speech.partial(),"partial");
+                                        if(!raw.isBlank())lastPartial=raw;
+                                    }
+                                    boolean valid=voiceMs>=50&&strongMs>=40;
+                                    boolean shortHint=lastPartial.isBlank()||lastPartial.strip().matches("[가-힣]");
+                                    if(result==null&&quietMs>=(!valid?120:spanMs<=760&&shortHint?220:320))
+                                        result=speech.finish();
+                                    complete=result!=null;
+                                    if(complete){
+                                        raw=readText(result,"text");
+                                        if(valid && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
+                                            matches=dict.voice(result);
+                                            boolean single=raw.strip().matches("[가-힣]");
+                                            if(spanMs<=760&&(raw.isBlank()||single)&&(liveShort||assistUsable)&&!overflow){
+                                                int end=capturedSize-Math.max(0,quietMs-120)*32;
+                                                if(end>=50*32){
+                                                    float[] sound=new float[end/2];
+                                                    for(int i=0;i<sound.length;i++)
+                                                        sound[i]=(short)((captured[2*i]&255)|(captured[2*i+1]<<8))/32768f;
+                                                    double confidence=0;
+                                                    try{
+                                                        var obj=JsonParser.parseString(result).getAsJsonObject();
+                                                        var words=obj.getAsJsonArray("result");
+                                                        if(words!=null&&words.size()==1){
+                                                            var word=words.get(0).getAsJsonObject();
+                                                            double c=word.get("conf").getAsDouble();
+                                                            if(raw.equals(word.get("word").getAsString())&&Double.isFinite(c)&&c>=0&&c<=1)
+                                                                confidence=c;
+                                                        }
+                                                    }catch(RuntimeException ex){ /* unknown confidence */ }
+                                                    var narrow=new ShortLabDecision.Reading("",0,false);
+                                                    String second="";
+                                                    if(liveShort&&(confidence<.88||LiveShortDecision.target(raw))
+                                                            &&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)try{
+                                                        narrow=ShortLabDecision.read(speech.shortLab(sound));
+                                                    }catch(RuntimeException|LinkageError ex){
+                                                        liveShort=false;
+                                                        org.slf4j.LoggerFactory.getLogger("SayIt").warn("Live short decoder failed; keeping Vosk active.",ex);
+                                                    }
+                                                    String broad=VoiceLabDecision.canonical(raw.strip());
+                                                    String other=VoiceLabDecision.canonical(narrow.word().strip());
+                                                    boolean agree=single&&broad.equals(other)&&narrow.confidence()>=.60&&confidence>=.40;
+                                                    if(assistUsable&&(matches.isEmpty()||(confidence<.78&&!agree))
+                                                            &&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)try{
+                                                        second=assist.transcribeSpeech(sound);
+                                                    }catch(RuntimeException|LinkageError ex){
+                                                        assistUsable=false;reportAssistFailure(generation,dispatch,ex);
+                                                    }
+                                                    String independent=VoiceLabDecision.canonical(second.strip());
+                                                    String hint=VoiceLabDecision.canonical(lastPartial.strip());
+                                                    boolean narrowTarget=LiveShortDecision.target(other);
+                                                    // Never redirect an already matched word to a different deletion.
+                                                    if(!matches.isEmpty()){
+                                                        if((narrowTarget&&!broad.equals(other)&&narrow.confidence()>=.88)
+                                                                ||!(confidence>=.78||agree||(single&&broad.equals(independent))))
+                                                            matches=List.of();
+                                                    }else if(LiveShortDecision.decide(raw,lastPartial,false,narrow)==LiveShortDecision.Action.RECOVER
+                                                            ||(narrowTarget&&LiveShortDecision.target(independent)&&other.equals(independent)&&narrow.confidence()>=.60
+                                                            &&(!LiveShortDecision.target(hint)||hint.equals(other))
+                                                            &&(!LiveShortDecision.target(broad)||broad.equals(other)))){
+                                                        matches=VoiceLabDecision.match(dict,other);
+                                                        if(!matches.isEmpty())raw=other;
+                                                    }
                                                 }
                                             }
-                                        } catch (RuntimeException | LinkageError ex) {
-                                            assistUsable=false;
-                                            reportAssistFailure(generation,dispatch,ex);
                                         }
+                                        if(epoch.get()!=generation||muted||paused||stamp!=discontinuity)matches=List.of();
+                                        speech.reset();
+                                        onsetRun=voiceMs=strongMs=spanMs=quietMs=0;
+                                        gateActive=overflow=false;preSize=capturedSize=partialCounter=0;lastPartial="";
                                     }
-                                    if(!assistUsable) shortAudio=null;
                                 }
-                                if (!raw.isBlank() && matches.isEmpty())
-                                    org.slf4j.LoggerFactory.getLogger("SayIt").debug("Final speech had no accepted keyword");
-                                hasPartial=false; endpoint.reset();
+                            }else{
+                                endpoint.update(frame,n,volume);
+                                if(shortAudio!=null) shortAudio.accept(frame,n);
+                                String result=speech.accept(frame,n), partial="";
+                                // Partial text may accelerate the endpoint, never select a block to erase.
+                                if (result==null && ++partialCounter%2==0) {
+                                    partial=readText(speech.partial(),"partial");
+                                    hasPartial=!partial.isBlank();
+                                    if(hasPartial) lastPartial=partial;
+                                }
+                                if (result==null && endpoint.ready(hasPartial,liveShort && hasPartial && LiveShortDecision.target(lastPartial))) result=speech.finish();
+                                complete=result!=null;
+                                matches=complete?dict.voice(result):List.<Names.Match>of();
+                                raw=complete?readText(result,"text"):partial;
+                                if (complete) {
+                                    if(narrowTest && shortAudio!=null){
+                                        var clip=shortAudio.clip();
+                                        shortAudio.reset();
+                                        if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
+                                            try{
+                                                long begin=System.nanoTime();
+                                                var narrow=ShortLabDecision.read(speech.shortLab(clip));
+                                                long millis=(System.nanoTime()-begin)/1_000_000L;
+                                                String broad=raw.isBlank()?"—":raw;
+                                                raw=broad+" / "+narrow.display()+" ("+millis+"ms)";
+                                                matches=narrow.accepted()?VoiceLabDecision.match(dict,narrow.word()):List.of();
+                                            }catch(RuntimeException | LinkageError ex){
+                                                raw="단음절 테스트 오류"; matches=List.of();
+                                                org.slf4j.LoggerFactory.getLogger("SayIt").warn("Short lab failed",ex);
+                                            }
+                                        }else{
+                                            raw=(raw.isBlank()?"—":raw)+" / 짧은 음성 없음";
+                                            matches=List.of();
+                                        }
+                                    }else if (shortAudio!=null) {
+                                        boolean useShort=liveShort && LiveShortDecision.needsSecond(raw,lastPartial,matches);
+                                        boolean useAssist=assistUsable && (experimental?VoiceLabDecision.needsSecond(raw,matches):matches.isEmpty());
+                                        float[] clip=(useShort||useAssist)?shortAudio.clip():null;
+                                        shortAudio.reset();
+                                        if(clip!=null && epoch.get()==generation && !muted && !paused && stamp==discontinuity) {
+                                            boolean veto=false;
+                                            if(useShort) {
+                                                try {
+                                                    var narrow=ShortLabDecision.read(speech.shortLab(clip));
+                                                    switch(LiveShortDecision.decide(raw,lastPartial,!matches.isEmpty(),narrow)) {
+                                                        case RECOVER -> {
+                                                            var recovered=VoiceLabDecision.match(dict,narrow.word());
+                                                            if(!recovered.isEmpty()) { matches=recovered; raw=narrow.word(); }
+                                                        }
+                                                        case REJECT -> { matches=List.of(); veto=true; }
+                                                        case KEEP -> {}
+                                                    }
+                                                } catch(RuntimeException | LinkageError ex) {
+                                                    liveShort=false;
+                                                    org.slf4j.LoggerFactory.getLogger("SayIt").warn("Live short decoder failed; keeping Vosk active.",ex);
+                                                }
+                                            }
+                                            // A rejected destructive conflict must not fall through to SenseVoice.
+                                            if(useAssist && !veto && (experimental || matches.isEmpty())
+                                                    && epoch.get()==generation && !muted && !paused && stamp==discontinuity) try {
+                                                if(experimental) {
+                                                    String heard=assist.transcribeSpeech(clip);
+                                                    matches=VoiceLabDecision.decide(dict,raw,matches,heard);
+                                                    if(!heard.isBlank())raw=raw.isBlank()?heard:raw+" / "+heard;
+                                                }else {
+                                                    String heard=assist.transcribe(clip);
+                                                    if(!heard.isEmpty()) {
+                                                        matches=dict.voice("{\"text\":\"흙\"}").stream()
+                                                            .map(m->new Names.Match(heard,m.ids())).toList();
+                                                        if(!matches.isEmpty()) raw=heard;
+                                                    }
+                                                }
+                                            } catch (RuntimeException | LinkageError ex) {
+                                                assistUsable=false;
+                                                reportAssistFailure(generation,dispatch,ex);
+                                            }
+                                        }
+                                        if(!liveShort && !assistUsable) shortAudio=null;
+                                    }
+                                    if (!raw.isBlank() && matches.isEmpty())
+                                        org.slf4j.LoggerFactory.getLogger("SayIt").debug("Final speech had no accepted keyword");
+                                    hasPartial=false; lastPartial=""; endpoint.reset();
+                                }
                             }
                             String shown=raw;
+                            boolean done=complete;
                             var accepted=matches;
                             dispatch.accept(()->{
                                 if (epoch.get()!=generation || muted || paused || stamp!=discontinuity) return;
-                                showFrame(volume,shown,complete,!accepted.isEmpty());
+                                showFrame(volume,shown,done,!accepted.isEmpty());
                                 if (choice==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
                             });
                         }
