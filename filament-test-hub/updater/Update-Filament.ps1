@@ -144,12 +144,87 @@ function Same-Directory($a,$b) {
     if ($a -isnot [string] -or [string]::IsNullOrWhiteSpace($a) -or ![IO.Path]::IsPathRooted($a)) {return $false}
     try { return [IO.Path]::GetFullPath($a).TrimEnd([char[]]@('\','/')) -ieq [IO.Path]::GetFullPath($b).TrimEnd([char[]]@('\','/')) } catch {return $false}
 }
+function Initialize-ProfileJson {
+    if ('FilamentProfileJson' -as [type]) { return }
+    Add-Type -AssemblyName System.Web.Extensions
+    Add-Type -ReferencedAssemblies 'System.Web.Extensions.dll' -TypeDefinition @'
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+
+public static class FilamentProfileJson {
+    static JavaScriptSerializer Serializer() {
+        return new JavaScriptSerializer {MaxJsonLength=16777216,RecursionLimit=100};
+    }
+    static Dictionary<string,object> Parse(string source) {
+        var doc=Serializer().DeserializeObject(source) as Dictionary<string,object>;
+        if (doc==null) throw new InvalidDataException("Expected an object.");
+        return doc;
+    }
+    static Dictionary<string,object> Profiles(Dictionary<string,object> doc) {
+        object value;
+        if(!doc.TryGetValue("profiles",out value) || !(value is Dictionary<string,object>))
+            throw new InvalidDataException("Invalid launcher profiles.");
+        return (Dictionary<string,object>)value;
+    }
+    static string Value(Dictionary<string,object> p,string k) {
+        object o;
+        return p.TryGetValue(k,out o) ? o as string : null;
+    }
+    static bool SameDir(string a,string b) {
+        if(String.IsNullOrWhiteSpace(a) || !Path.IsPathRooted(a)) return false;
+        try {return String.Equals(Path.GetFullPath(a).TrimEnd('\\','/'),Path.GetFullPath(b).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);}
+        catch {return false;}
+    }
+    public static string Prepare(string original,string directory,string version,string id,string name) {
+        var doc=Parse(original);
+        var profiles=Profiles(doc);
+        object entry;
+        if(profiles.TryGetValue(id,out entry)) {
+            var existing=entry as Dictionary<string,object>;
+            if(existing==null || !SameDir(Value(existing,"gameDir"),directory))
+                throw new InvalidDataException("FILAMENT profile ID is already in use for another directory.");
+            if(Value(existing,"lastVersionId")==version && Value(existing,"type")=="custom" && !String.IsNullOrWhiteSpace(Value(existing,"name"))) return null;
+            existing["lastVersionId"]=version;
+            existing["type"]="custom";
+            if(String.IsNullOrWhiteSpace(Value(existing,"name"))) existing["name"]=name;
+        } else {
+            bool manual=false;
+            foreach(var pair in profiles) {
+                var p=pair.Value as Dictionary<string,object>;
+                if(p==null || !String.Equals(Value(p,"name"),name,StringComparison.OrdinalIgnoreCase)) continue;
+                if(SameDir(Value(p,"gameDir"),directory) && Value(p,"lastVersionId")==version) manual=true;
+                else throw new InvalidDataException("An existing '"+name+"' profile points elsewhere. Rename it manually and retry.");
+            }
+            if(manual) return null;
+            profiles[id]=new Dictionary<string,object> {
+                {"name",name},{"type","custom"},{"gameDir",directory},{"lastVersionId",version},
+                {"icon","Grass"},{"created",DateTime.UtcNow.ToString("o")},{"lastUsed",DateTime.UtcNow.ToString("o")}
+            };
+        }
+        return Serializer().Serialize(doc);
+    }
+    // Test helper compares normalized JSON after removing the sole managed entry.
+    public static string Without(string original,string id) {
+        var doc=Parse(original); Profiles(doc).Remove(id); return Serializer().Serialize(doc);
+    }
+    public static string FixtureEntry(string original,string id,string name,string directory,string version) {
+        var doc=Parse(original);
+        Profiles(doc)[id]=new Dictionary<string,object>{{"name",name},{"gameDir",directory},{"lastVersionId",version},{"type","custom"}};
+        return Serializer().Serialize(doc);
+    }
+}
+'@
+}
+
 function Register-LauncherProfile($minecraft,$root) {
     Assert-LauncherClosed
     Assert-Plain $minecraft
     Assert-Plain $root
     if (!(Same-Directory $root (Join-Path $minecraft 'filament-test-26.4'))) {throw 'Invalid FILAMENT game directory.'}
     $json=New-JsonSerializer
+    Initialize-ProfileJson
     # Reuse the dedicated official Fabric loader entry that's already installed.
     # Never copy another mod's customized loader profile or modify global versions.
     $versions=Join-Path $minecraft 'versions'
@@ -172,38 +247,11 @@ function Register-LauncherProfile($minecraft,$root) {
     $plans=@()
     foreach ($path in $paths) {
         $before=Hash $path
-        $doc=Read-JsonObject $path $json
-        if (!$doc.ContainsKey('profiles') -or $doc['profiles'] -isnot [System.Collections.IDictionary]) {throw "Invalid launcher profiles: $path"}
-        $profiles=$doc['profiles']
-        if ($profiles.ContainsKey($LauncherProfileKey)) {
-            $existing=$profiles[$LauncherProfileKey]
-            if ($existing -isnot [System.Collections.IDictionary] -or !(Same-Directory $existing['gameDir'] $root)) {
-                throw "FILAMENT profile ID is already in use for another directory: $path"
-            }
-            if ($existing['lastVersionId'] -ceq $FabricVersion -and $existing['type'] -ceq 'custom' -and ![string]::IsNullOrWhiteSpace($existing['name'])) {continue}
-            $existing['lastVersionId']=$FabricVersion
-            $existing['type']='custom'
-            if ([string]::IsNullOrWhiteSpace($existing['name'])) {$existing['name']=$LauncherProfileName}
-        } else {
-            # Respect an already configured manual entry with the requested name,
-            # directory and version. Do not commandeer or rename generic Fabric.
-            $manual=$false
-            foreach ($k in $profiles.Keys) {
-                $p=$profiles[$k]
-                if ($p -is [System.Collections.IDictionary] -and $p['name'] -ieq $LauncherProfileName) {
-                    if ((Same-Directory $p['gameDir'] $root) -and $p['lastVersionId'] -ceq $FabricVersion) {$manual=$true}
-                    else {throw "An existing '$LauncherProfileName' profile points elsewhere. Rename it manually and retry."}
-                }
-            }
-            if ($manual) {continue}
-            $profiles[$LauncherProfileKey]=@{
-                name=$LauncherProfileName;type='custom';gameDir=$root;lastVersionId=$FabricVersion
-                icon='Grass';created=[DateTime]::UtcNow.ToString('o');lastUsed=[DateTime]::UtcNow.ToString('o')
-            }
-        }
+        $content=[FilamentProfileJson]::Prepare([IO.File]::ReadAllText($path),$root,$FabricVersion,$LauncherProfileKey,$LauncherProfileName)
+        if ($null -eq $content) {continue}
         $nonce=[Guid]::NewGuid().ToString('N')
         $plans+= [pscustomobject]@{
-            Path=$path; Before=$before; Content=$json.Serialize($doc)
+            Path=$path; Before=$before; Content=$content
             Stage=($path+'.filament-stage-'+$nonce); Backup=($path+'.filament-backup-'+$nonce)
         }
     }
@@ -281,9 +329,8 @@ function Run-ProfileTests($temp) {
         $doc=Read-JsonObject $p $json
         $new=$doc['profiles'][$LauncherProfileKey]
         if ($new['name'] -cne $LauncherProfileName -or $new['lastVersionId'] -cne $FabricVersion -or !(Same-Directory $new['gameDir'] $instance) -or $doc['profiles'].Count -ne 5) {throw 'Profile was not registered correctly'}
-        $null=$doc['profiles'].Remove($LauncherProfileKey)
-        $check=$json.Serialize($doc)
-        if ($check -cne ($json.Serialize($json.DeserializeObject($initial)))) {throw 'Unrelated launcher profile or setting changed'}
+        $check=[FilamentProfileJson]::Without([IO.File]::ReadAllText($p),$LauncherProfileKey)
+        if ($check -cne [FilamentProfileJson]::Without($initial,$LauncherProfileKey)) {throw 'Unrelated launcher profile or setting changed'}
         $hashes+=Hash $p
     }
     if (@(Get-ChildItem -LiteralPath $mc -Filter '*.filament-backup-*').Count -ne 2) {throw 'Missing launcher profile backups'}
@@ -295,17 +342,15 @@ function Run-ProfileTests($temp) {
     $repaired=Read-JsonObject $paths[0] $json
     if (!$repaired['profiles'].ContainsKey($LauncherProfileKey)) {throw 'Missing profile was not repaired'}
     # Wrong directory using the managed key must not mutate either file.
-    $bad=$json.DeserializeObject($initial)
-    $bad['profiles'][$LauncherProfileKey]=@{name=$LauncherProfileName;gameDir='C:\other\unsafe';lastVersionId=$FabricVersion}
-    [IO.File]::WriteAllText($paths[1],$json.Serialize($bad))
+    $bad=[FilamentProfileJson]::FixtureEntry($initial,$LauncherProfileKey,$LauncherProfileName,'C:\other\unsafe',$FabricVersion)
+    [IO.File]::WriteAllText($paths[1],$bad)
     [IO.File]::WriteAllText($paths[0],$initial)
     $a=Hash $paths[0];$b=Hash $paths[1]
     $failed=$false;try {Register-LauncherProfile $mc $instance} catch {$failed=$true}
     if (!$failed -or (Hash $paths[0]) -cne $a -or (Hash $paths[1]) -cne $b) {throw 'Conflicting launcher profile was not protected'}
     # Respect a correct manual entry and do not create a duplicate.
-    $manual=$json.DeserializeObject($initial)
-    $manual['profiles']['manual-filament']=@{name=$LauncherProfileName;gameDir=$instance;lastVersionId=$FabricVersion;type='custom'}
-    foreach ($p in $paths) {[IO.File]::WriteAllText($p,$json.Serialize($manual))}
+    $manual=[FilamentProfileJson]::FixtureEntry($initial,'manual-filament',$LauncherProfileName,$instance,$FabricVersion)
+    foreach ($p in $paths) {[IO.File]::WriteAllText($p,$manual)}
     $a=Hash $paths[0];$b=Hash $paths[1]
     Register-LauncherProfile $mc $instance
     if ((Hash $paths[0]) -cne $a -or (Hash $paths[1]) -cne $b) {throw 'Manual profile changed'}
