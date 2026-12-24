@@ -1,5 +1,8 @@
 name: FILAMENT Test Hub automatic refresh (26.4)
 on:
+  push:
+    branches: [main, voice-kws-real]
+    paths-ignore: ['.github/workflows/filament-auto.yml']
   schedule:
     - cron: '13,43 * * * *'
   workflow_dispatch:
