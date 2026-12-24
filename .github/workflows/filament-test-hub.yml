@@ -152,9 +152,13 @@ jobs:
         with:
           ref: ${{ needs.hub.outputs.hub_sha }}
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: filament-publish-26.4
+          path: publish
       - name: Test updater under Windows PowerShell 5.1
         shell: powershell
-        run: ./filament-test-hub/updater/Update-Filament.ps1 -SelfTest
+        run: ./filament-test-hub/updater/Update-Filament.ps1 -SelfTest -PackDirectory publish
   publish:
     needs: [hub, updater-windows]
     if: needs.hub.outputs.skip == 'false'

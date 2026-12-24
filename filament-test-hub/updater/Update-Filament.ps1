@@ -1,7 +1,8 @@
 # Updates only the isolated FILAMENT Fabric 26.4 mods directory.
-param([switch]$SelfTest)
+param([switch]$SelfTest,[string]$PackDirectory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $Repo = 'darkkyoung/Minecraft_Say_it'
 $Prefix = 'filament-hub-26.4-'
@@ -147,7 +148,13 @@ function Run-Tests {
             $files+=@{name=$name;sha256=(Hash $p);size=(Get-Item $p).Length}
         }
         $archive=Join-Path $temp 'pack.zip'
-        [IO.Compression.ZipFile]::CreateFromDirectory($source,$archive)
+        # Match the production Python pack's forward-slash ZIP entry names.
+        $zip=[IO.Compression.ZipFile]::Open($archive,[IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($f in $files) {
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path (Join-Path $source 'mods') $f.name),('mods/'+$f.name)) | Out-Null
+            }
+        } finally { $zip.Dispose() }
         $fp='a'*64
         $m=[pscustomobject]@{schema=1;minecraft='26.4';fingerprint=$fp;tag=$Prefix+$fp;runId=1;files=$files;archive=@{name='filament-test-26.4.zip';sha256=(Hash $archive);size=(Get-Item $archive).Length}}
         if ((Install-Pack $root $archive $m) -ne 'updated' -or !(Test-Installed $root $m)) {throw 'Fresh install failed'}
@@ -167,7 +174,15 @@ function Run-Tests {
         [IO.File]::WriteAllText((Join-Path (Join-Path $root 'mods') 'other.jar'),'unrelated')
         $failed=$false;try {Assert-Profile $root} catch {$failed=$true}
         if (!$failed) {throw 'Unrelated file accepted'}
-        Write-Host 'FILAMENT updater self-test passed'
+        if ($PackDirectory) {
+            $real=Get-Manifest (Get-Content -LiteralPath (Join-Path $PackDirectory 'filament-manifest.json') -Raw | ConvertFrom-Json)
+            $realRoot=Join-Path $temp 'real-profile'
+            if ((Install-Pack $realRoot (Join-Path $PackDirectory $real.archive.name) $real) -ne 'updated' -or !(Test-Installed $realRoot $real)) {
+                throw 'Production pack verification failed'
+            }
+            Write-Host 'Production pack install passed'
+        }
+        Write-Host 'FILAMENT updater self-test passed' 
     } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
 }
 if ($SelfTest) { Run-Tests; exit 0 }
@@ -184,13 +199,13 @@ try {
         $headers=@{'User-Agent'='FILAMENT-Test-Updater/1';'Accept'='application/vnd.github+json'}
         $release=$null
         for ($page=1;$page -le 10;$page++) {
-            $entries=@(Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100&page=$page" -Headers $headers -TimeoutSec 30)
+            $entries=Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100&page=$page" -Headers $headers -TimeoutSec 30
             foreach ($r in $entries) {
                 if (!$r.draft -and $r.tag_name -cmatch ('^'+[regex]::Escape($Prefix)+'[0-9a-f]{64}$') -and
                     @($r.assets | Where-Object {$_.name -eq 'filament-manifest.json' -and $_.state -eq 'uploaded'}).Count -eq 1 -and
                     @($r.assets | Where-Object {$_.name -eq 'filament-test-26.4.zip' -and $_.state -eq 'uploaded'}).Count -eq 1) { $release=$r; break }
             }
-            if ($null -ne $release -or $entries.Count -lt 100) {break}
+            if ($null -ne $release -or @($entries).Count -lt 100) {break}
         }
         if ($null -eq $release) { throw 'No verified FILAMENT release found.' }
         $base="https://github.com/$Repo/releases/download/$($release.tag_name)"
