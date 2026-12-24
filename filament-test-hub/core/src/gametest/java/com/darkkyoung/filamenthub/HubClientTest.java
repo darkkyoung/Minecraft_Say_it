@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 
 /** One JVM: title -> world -> disconnect -> next world. No hardware microphone required. */
 public final class HubClientTest implements FabricClientGameTest {
@@ -25,7 +26,10 @@ public final class HubClientTest implements FabricClientGameTest {
             visit++;
             c.takeScreenshot("filament-hub-"+visit+"-"+mode.id);
             c.clickScreenButton(mode.title+"  ·  "+mode.korean);
-            c.waitForScreen(SelectWorldScreen.class);
+            // An empty vanilla save root jumps straight to the creation screen.
+            c.waitFor(mc->mc.gui.screen() instanceof SelectWorldScreen || mc.gui.screen() instanceof CreateWorldScreen,400);
+            c.runOnClient(mc->System.out.println("FILAMENT world navigation "+mc.gui.screen().getClass().getName()));
+            c.takeScreenshot("filament-world-"+visit+"-"+mode.id);
             check(ModeGate.selected()==mode,"Wrong selected mode");
             check(HubClient.selectedStorage().equals(HubClient.path(mode)),"Wrong storage folder");
             folders.add(HubClient.selectedStorage());
@@ -35,6 +39,7 @@ public final class HubClientTest implements FabricClientGameTest {
                 String screen=switch(mode){case BOUNTY->"LobbyScreen";case BED->"BedDefenseScreen";case SAY->"ChallengeScreen";};
                 c.waitFor(mc->mc.gui.screen()!=null&&mc.gui.screen().getClass().getSimpleName().equals(screen),400);
                 c.takeScreenshot("filament-play-"+visit+"-"+mode.id);
+                world.getServer().runOnServer(server->System.out.println("FILAMENT actual test world "+server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)));
                 c.runOnClient(mc->{
                     check(available(mc.player.connection,"bountyhunter")== (mode==ModeGate.Mode.BOUNTY),"Bounty command leaked or missing");
                     check(available(mc.player.connection,"beddefense")== (mode==ModeGate.Mode.BED),"Bed command leaked or missing");

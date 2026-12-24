@@ -56,6 +56,13 @@ jobs:
       - name: Verify and assemble isolated mods directory
         run: |
           python3 filament-test-hub/scripts/pack.py
+      - name: Preserve compiled candidate for diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: filament-compiled-unverified
+          path: filament-test-hub/dist/
+          if-no-files-found: error
+          retention-days: 7
       - name: Prepare Mesa CPU graphics
         run: |
           sudo apt-get update -qq
