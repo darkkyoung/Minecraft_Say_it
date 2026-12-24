@@ -16,6 +16,28 @@ public final class HubClientTest implements FabricClientGameTest {
         return !result.getReader().canRead() && result.getContext().getCommand()!=null;
     }
     @Override public void runTest(ClientGameTestContext c){
+        check(HubUpdates.installedTag().matches("filament-hub-26.4-[0-9a-f]{64}"),"Missing immutable hub fingerprint");
+        var rows=new com.google.gson.JsonArray();
+        for(int i=0;i<3;i++){
+            var row=new com.google.gson.JsonObject();
+            row.addProperty("tag_name",HubUpdates.PREFIX+String.valueOf((char)('a'+i)).repeat(64));
+            row.addProperty("draft",i==2);
+            row.addProperty("published_at","2026-01-0"+(i+1)+"T00:00:00Z");
+            var assets=new com.google.gson.JsonArray();
+            for(String name:new String[]{"filament-manifest.json","filament-test-26.4.zip","FILAMENT-Updater.zip"}){
+                var asset=new com.google.gson.JsonObject();
+                asset.addProperty("name",name);asset.addProperty("state","uploaded");
+                asset.addProperty("digest","sha256:"+"a".repeat(64));asset.addProperty("size",100);
+                assets.add(asset);
+            }
+            row.add("assets",assets);rows.add(row);
+        }
+        check(HubUpdates.newest(rows).tag().endsWith("b".repeat(64)),"Release selector picked a draft/older build");
+        for(var mode:ModeGate.Mode.values()){
+            String version=HubClient.displayVersion(mode);
+            check(!version.isBlank()&&!version.equals("미설치")&&!version.contains("-hub.1"),"Missing/invalid mode version: "+mode.id);
+        }
+        System.out.println("FILAMENT release identity, filtering and mode versions passed");
         var folders=new HashSet<Path>();
         int visit=0;
         for(var mode:new ModeGate.Mode[]{ModeGate.Mode.BOUNTY,ModeGate.Mode.BED,ModeGate.Mode.SAY,ModeGate.Mode.BOUNTY}){

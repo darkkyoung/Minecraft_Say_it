@@ -11,3 +11,5 @@ It selects only verified FILAMENT pre-releases, checks SHA-256 and stages before
 previous packs are retained in .filament-backup-* folders in the test directory.
 No continuous background process or global PowerShell policy changes.
 Close Minecraft before another update; switching between modes still needs no restart.
+
+After installing this build, the FILAMENT menu checks for verified updates whenever it opens and displays loaded mod versions. Use the in-game update action to quit safely, install, and reopen the official launcher; click Play on FILAMENT 26.4. The CMD remains available if the in-game updater cannot run.

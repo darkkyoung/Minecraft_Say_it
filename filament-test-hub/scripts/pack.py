@@ -17,6 +17,10 @@ for mod,(project,version) in expected.items():
             if data["id"]!=mod or data["version"]!=version:continue
             assert data["depends"]["minecraft"].lstrip("=")=="26.4"
             if mod!="filamenthub":assert data["depends"]["filamenthub"]=="=0.1.0+26.4"
+            else:
+                fingerprint=json.loads((root/"sources.json").read_text())["fingerprint"]
+                assert archive.read("filament-build.properties").decode().strip()=="fingerprint="+fingerprint
+                assert archive.read("filamenthub/Update-Filament.ps1")==(root/"updater/Update-Filament.ps1").read_bytes()
             found.append(jar)
     if len(found)!=1:raise RuntimeError((mod,version,found))
     out=mods/(mod+"-"+version+".jar")

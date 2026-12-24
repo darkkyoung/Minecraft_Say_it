@@ -101,7 +101,7 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           SDL_VIDEO_DRIVER: x11
-          JAVA_TOOL_OPTIONS: '-Drenderpearl.vulkan.allowcpudevice=true'
+          JAVA_TOOL_OPTIONS: '-Drenderpearl.vulkan.allowcpudevice=true -Dfilamenthub.disableUpdateChecks=true'
         run: |
           set -eo pipefail
           cd filament-test-hub/core

@@ -1,5 +1,5 @@
 # Updates only the isolated FILAMENT Fabric 26.4 mods directory and its dedicated launcher profile.
-param([switch]$SelfTest,[string]$PackDirectory)
+param([switch]$SelfTest,[string]$PackDirectory,[switch]$FromGame,[long]$GamePid,[string]$ExpectedTag)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression
@@ -406,32 +406,75 @@ function Run-Tests {
             }
             Write-Host 'Production pack install passed'
         }
+        $validRelease=[pscustomobject]@{draft=$false;tag_name=$Prefix+('a'*64);assets=@(
+            [pscustomobject]@{name='filament-manifest.json';state='uploaded';digest='sha256:'+('a'*64);size=100},
+            [pscustomobject]@{name='filament-test-26.4.zip';state='uploaded'},
+            [pscustomobject]@{name='FILAMENT-Updater.zip';state='uploaded'}
+        )}
+        if (!(Test-Release $validRelease)) {throw 'Verified release selection failed'}
+        $validRelease.draft=$true
+        if (Test-Release $validRelease) {throw 'Draft release accepted'}
+        $validRelease.draft=$false;$validRelease.tag_name='dev-mc26.4-test'
+        if (Test-Release $validRelease) {throw 'Standalone release accepted'}
+        $script:GamePid=$PID; $script:ExpectedTag=$Prefix+('a'*64)
+        $failed=$false;try {Wait-ForGameExit} catch {$failed=$true}
+        if (!$failed) {throw 'Invalid update PID accepted'}
+        $script:GamePid=0; $script:ExpectedTag=''
         Run-ProfileTests $temp
         Write-Host 'FILAMENT updater self-test passed' 
     } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
+}
+function Test-Release($r) {
+    return (!$r.draft -and $r.tag_name -cmatch ('^'+[regex]::Escape($Prefix)+'[0-9a-f]{64}$') -and
+        @($r.assets | Where-Object {$_.name -eq 'filament-manifest.json' -and $_.state -eq 'uploaded' -and $_.digest -cmatch '^sha256:[0-9a-f]{64}$' -and $_.size -gt 0 -and $_.size -le 65536}).Count -eq 1 -and
+        @($r.assets | Where-Object {$_.name -eq 'filament-test-26.4.zip' -and $_.state -eq 'uploaded'}).Count -eq 1 -and
+        @($r.assets | Where-Object {$_.name -eq 'FILAMENT-Updater.zip' -and $_.state -eq 'uploaded'}).Count -eq 1)
+}
+function Wait-ForGameExit {
+    if ($GamePid -le 0 -or $GamePid -eq $PID -or $ExpectedTag -cnotmatch ('^'+[regex]::Escape($Prefix)+'[0-9a-f]{64}$')) {throw 'Invalid in-game update request.'}
+    $game=Get-Process -Id $GamePid -ErrorAction SilentlyContinue
+    if ($null -ne $game) {
+        if ($game.ProcessName -notin @('java','javaw')) {throw 'The in-game update PID is not Java.'}
+        try {Wait-Process -Id $GamePid -Timeout 120 -ErrorAction Stop} catch {
+            if (Get-Process -Id $GamePid -ErrorAction SilentlyContinue) {throw 'Minecraft did not close. No update installed.'}
+        }
+    }
+}
+function Notify-GameUpdate($message,[switch]$Failure) {
+    if (!$FromGame) {return}
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $icon=if($Failure){[Windows.Forms.MessageBoxIcon]::Warning}else{[Windows.Forms.MessageBoxIcon]::Information}
+        [Windows.Forms.MessageBox]::Show($message,'FILAMENT Update',[Windows.Forms.MessageBoxButtons]::OK,$icon) | Out-Null
+    } catch {Write-Host $message}
 }
 if ($SelfTest) { Run-Tests; exit 0 }
 try {
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     $root=Join-Path (Join-Path $env:APPDATA '.minecraft') 'filament-test-26.4'
     Assert-Profile $root
-    Assert-LauncherClosed
-    if (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Close Minecraft and other Java processes before updating.' }
+    if (!$FromGame) {Assert-LauncherClosed}
     $mutex=New-Object Threading.Mutex($false,'Local\FILAMENT-Test-26.4-Update')
     if (!$mutex.WaitOne(0)) { throw 'An update is already running.' }
     $temp=Join-Path ([IO.Path]::GetTempPath()) ('filament-download-'+[Guid]::NewGuid())
     New-Item -ItemType Directory -Path $temp | Out-Null
     try {
-        $headers=@{'User-Agent'='FILAMENT-Test-Updater/1';'Accept'='application/vnd.github+json'}
+        if ($FromGame) {Wait-ForGameExit} else {Assert-LauncherClosed}
+        if (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Close Minecraft and other Java processes before updating.' }
+        $headers=@{'User-Agent'='FILAMENT-Test-Updater/2';'Accept'='application/vnd.github+json'}
         $release=$null
-        for ($page=1;$page -le 10;$page++) {
-            $entries=Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100&page=$page" -Headers $headers -TimeoutSec 30
-            foreach ($r in $entries) {
-                if (!$r.draft -and $r.tag_name -cmatch ('^'+[regex]::Escape($Prefix)+'[0-9a-f]{64}$') -and
-                    @($r.assets | Where-Object {$_.name -eq 'filament-manifest.json' -and $_.state -eq 'uploaded'}).Count -eq 1 -and
-                    @($r.assets | Where-Object {$_.name -eq 'filament-test-26.4.zip' -and $_.state -eq 'uploaded'}).Count -eq 1) { $release=$r; break }
+        if ($FromGame) {
+            # Select only the exact verified tag the player saw and approved in-game.
+            $r=Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$ExpectedTag" -Headers $headers -TimeoutSec 30
+            if ((Test-Release $r) -and $r.tag_name -ceq $ExpectedTag) {$release=$r}
+        } else {
+            for ($page=1;$page -le 10;$page++) {
+                $entries=Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100&page=$page" -Headers $headers -TimeoutSec 30
+                foreach ($r in $entries) {
+                    if ((Test-Release $r) -and ($null -eq $release -or [DateTimeOffset]::Parse($r.published_at) -gt [DateTimeOffset]::Parse($release.published_at))) {$release=$r}
+                }
+                if (@($entries).Count -lt 100) {break}
             }
-            if ($null -ne $release -or @($entries).Count -lt 100) {break}
         }
         if ($null -eq $release) { throw 'No verified FILAMENT release found.' }
         $base="https://github.com/$Repo/releases/download/$($release.tag_name)"
@@ -444,8 +487,9 @@ try {
         if ($m.tag -cne $release.tag_name) { throw 'Release/manifest mismatch' }
         if (Test-Installed $root $m) {
             Write-Host 'FILAMENT is already up to date.'
-            Register-LauncherProfile (Split-Path -Parent $root) $root
+            if (!$FromGame) {Register-LauncherProfile (Split-Path -Parent $root) $root}
             Start-OfficialLauncher
+            Notify-GameUpdate "FILAMENT is already up to date. Select FILAMENT 26.4 and press Play."
             exit 0
         }
         $archive=Join-Path $temp $m.archive.name
@@ -453,9 +497,10 @@ try {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/filament-test-26.4.zip" -OutFile $archive -Headers $headers -TimeoutSec 300
         $result=Install-Pack $root $archive $m
         Write-Host "FILAMENT: $result"
-        Register-LauncherProfile (Split-Path -Parent $root) $root
+        if (!$FromGame) {Register-LauncherProfile (Split-Path -Parent $root) $root}
         Write-Host "Open Fabric 26.4 FILAMENT in Minecraft Launcher. Game directory: $root"
         Start-OfficialLauncher
+        Notify-GameUpdate "FILAMENT update complete. Select FILAMENT 26.4 and press Play."
     } finally {
         if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
         $mutex.ReleaseMutex(); $mutex.Dispose()
@@ -463,5 +508,6 @@ try {
 } catch {
     Write-Host "Update stopped: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host 'No unverified pack was installed. Keep using the previous verified pack, if present.'
+    Notify-GameUpdate ("Update stopped: "+$_.Exception.Message+". Keep using the previous verified pack, or run FILAMENT-Update.cmd.") -Failure
     exit 1
 }

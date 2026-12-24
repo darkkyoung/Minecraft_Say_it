@@ -34,6 +34,11 @@ public final class HubClient implements ClientModInitializer {
         }
         return "";
     }
+    static String displayVersion(ModeGate.Mode mode){
+        return FabricLoader.getInstance().getModContainer(mode.id)
+            .map(m->m.getMetadata().getVersion().getFriendlyString().replaceFirst("-hub\\.1(?=\\+|$)",""))
+            .orElse("미설치");
+    }
     static Path path(ModeGate.Mode mode){
         return FabricLoader.getInstance().getGameDir().resolve("filament-worlds").resolve(mode.id).resolve("saves").toAbsolutePath().normalize();
     }

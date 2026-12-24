@@ -47,6 +47,7 @@ def main():
     lock = {"schema": 1, "minecraft": "26.4", "hubCommit": command("git", "rev-parse", "HEAD"), "sources": sources}
     fingerprint = hashlib.sha256(json.dumps(lock,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     lock["fingerprint"] = fingerprint
+    Path("filament-test-hub/core/src/main/resources/filament-build.properties").write_text("fingerprint="+fingerprint+"\n")
     tag = PREFIX + fingerprint
     Path("filament-test-hub/sources.json").write_text(json.dumps(lock,indent=2)+"\n")
     # List published releases, not tags: drafts/incomplete releases never count as successful.

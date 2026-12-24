@@ -27,7 +27,14 @@ JARs require the matching Hub and must not replace the normal standalone builds.
 4. Leave the current world before choosing another mode. Do not use original saves
    in the test profile. All saves are under `filament-worlds/<mode>/saves`, with
    independent vanilla storage sources. Regular `saves` is not imported.
-5. Before the next play session, close Minecraft and the launcher, then run the same updater.
+5. The hub displays the loaded component versions. Each time the hub returns from
+   a world (and on first opening), a bounded asynchronous request looks for a
+   newer verified FILAMENT release. An offline/rate-limited check never disables
+   gameplay. Selecting the update action starts the pack-contained Windows
+   updater, closes Minecraft, waits for that Java process to exit, verifies and
+   swaps the five JARs, then opens the official launcher. Select FILAMENT 26.4
+   and click Play; it does not copy authentication arguments or bypass login.
+   The standalone CMD updater remains a fallback (close Minecraft and the launcher first).
    If nothing changed, it leaves the files alone. When a new pack is verified,
    it downloads and checks the entire pack and each JAR, then swaps only the mods
    directory, retaining a backup. Fabric cannot hot-reload mod binaries.
@@ -40,8 +47,17 @@ mods; active gameplay hooks, startup UI, HUD and shared keys are selected per mo
 This is not a production release or a guarantee of compatibility with other mods,
 dedicated servers, multiplayer servers, live microphone hardware, or all gameplay.
 ## Automatic integration
-A scheduled workflow checks every 30 minutes, plus manual dispatch and integration
-branch pushes. GitHub may delay scheduled runs. The source streams are BountyHunter
+Say It main and voice-kws-real pushes request the integration workflow immediately.
+BountyHunter main and BedDefense mc/26.4 pushes have separate
+`filament-dispatch.yml` workflows that call the central `filament-auto.yml`
+workflow through a repository-scoped Actions token. Set the repository Actions
+secret `FILAMENT_DISPATCH_TOKEN` in each of those two repositories using a
+fine-grained token for **only** Minecraft_Say_it with Actions: Read and write
+(metadata read is automatic). Do not share this token in chat or commit it.
+Without the token the dispatch job emits a warning and the central schedule
+(30-minute polling) still works. Manual Run workflow remains available in Say It.
+Existing individual build and release workflows are unchanged. GitHub may delay
+scheduled runs; event-driven workflows are queued immediately, subject to capacity. The source streams are BountyHunter
 `main`, BedDefense `mc/26.4`, and Say It `voice-kws-real` (current live KWS preview).
 Say It switches to compatible main only when its version supersedes the preview.
 The exact immutable revisions are recorded in each release manifest. Only 26.4 with

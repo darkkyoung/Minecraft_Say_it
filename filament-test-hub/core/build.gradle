@@ -23,3 +23,8 @@ fabricApi {
 tasks.named('runClientGameTest') {
     if (providers.environmentVariable('DISPLAY').isPresent()) useXvfb = false
 }
+
+// Ship the exact verified updater with the client; updates need no separate CMD installation.
+tasks.named('processResources') {
+    from('../updater') { include 'Update-Filament.ps1'; into 'filamenthub' }
+}
