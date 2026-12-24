@@ -10,14 +10,20 @@ import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 /** One JVM: title -> world -> disconnect -> next world. No hardware microphone required. */
 public final class HubClientTest implements FabricClientGameTest {
     private static void check(boolean pass,String failure){if(!pass)throw new AssertionError(failure);}
+    private static boolean available(net.minecraft.client.multiplayer.ClientPacketListener connection,String command){
+        var result=connection.commandSuggestions().parse(command,connection.getSuggestionsProvider()).parseResults();
+        return !result.getReader().canRead() && result.getContext().getCommand()!=null;
+    }
     @Override public void runTest(ClientGameTestContext c){
         var folders=new HashSet<Path>();
+        int visit=0;
         for(var mode:new ModeGate.Mode[]{ModeGate.Mode.BOUNTY,ModeGate.Mode.BED,ModeGate.Mode.SAY,ModeGate.Mode.BOUNTY}){
             c.waitFor(HubClient::isIdle,400);
             c.runOnClient(mc->mc.gui.setScreen(new TitleScreen()));
             c.waitForScreen(HubScreen.class);
             check(ModeGate.selected()==null,"Hub did not clear previous active mode");
-            c.takeScreenshot("filament-hub-"+mode.id);
+            visit++;
+            c.takeScreenshot("filament-hub-"+visit+"-"+mode.id);
             c.clickScreenButton(mode.title+"  ·  "+mode.korean);
             c.waitForScreen(SelectWorldScreen.class);
             check(ModeGate.selected()==mode,"Wrong selected mode");
@@ -28,11 +34,10 @@ public final class HubClientTest implements FabricClientGameTest {
                 world.getConnection().waitForChunksRender();
                 String screen=switch(mode){case BOUNTY->"LobbyScreen";case BED->"BedDefenseScreen";case SAY->"ChallengeScreen";};
                 c.waitFor(mc->mc.gui.screen()!=null&&mc.gui.screen().getClass().getSimpleName().equals(screen),400);
-                c.takeScreenshot("filament-play-"+mode.id);
-                world.getServer().runOnServer(server->{
-                    var root=server.getCommands().getDispatcher().getRoot();
-                    check((root.getChild("bountyhunter")!=null)==(mode==ModeGate.Mode.BOUNTY),"Bounty command leaked");
-                    check((root.getChild("beddefense")!=null)==(mode==ModeGate.Mode.BED),"Bed command leaked");
+                c.takeScreenshot("filament-play-"+visit+"-"+mode.id);
+                c.runOnClient(mc->{
+                    check(available(mc.player.connection,"bountyhunter")== (mode==ModeGate.Mode.BOUNTY),"Bounty command leaked or missing");
+                    check(available(mc.player.connection,"beddefense")== (mode==ModeGate.Mode.BED),"Bed command leaked or missing");
                 });
                 c.waitTicks(10);
                 c.runOnClient(mc->check(mc.gui.screen()!=null && mc.gui.screen().getClass().getSimpleName().equals(screen),"Inactive popup stole focus"));
