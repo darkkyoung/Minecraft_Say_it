@@ -1,7 +1,7 @@
 name: Fabric integration
 on:
   push:
-    branches: [develop]
+    branches: [develop, voice-kws-real]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -31,7 +31,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.8.0'
-      - run: gradle build --no-daemon --stacktrace
+      - run: gradle build voiceLabClasses --no-daemon --stacktrace
       - name: Check the packaged mod has the requested exact version
         env:
           MC: ${{ matrix.minecraft }}

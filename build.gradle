@@ -63,3 +63,15 @@ tasks.register('voiceBenchmark', JavaExec) {
     args providers.gradleProperty('voiceLabDir').getOrElse('build/voice-lab')
     maxHeapSize = '2g'
 }
+
+// Local, private PCM replay using exactly the same pipeline as gameplay.
+tasks.register('voiceLiveReplay', JavaExec) {
+    dependsOn(tasks.named('voiceLabClasses'), tasks.named('jar'))
+    mainClass = 'com.darkkyoung.sayit.LivePcmReplay'
+    classpath = sourceSets.voiceLab.runtimeClasspath + files(tasks.named('jar').flatMap { it.archiveFile })
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(java_version as int) }
+    args providers.gradleProperty('voiceLabDir').getOrElse('build/voice-lab'),
+         providers.gradleProperty('voicePcmFile').getOrElse(''),
+         providers.gradleProperty('voiceReplayMode').getOrElse('hybrid')
+    maxHeapSize = '2g'
+}
