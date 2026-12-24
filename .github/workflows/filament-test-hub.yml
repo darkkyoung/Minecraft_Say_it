@@ -1,0 +1,92 @@
+name: FILAMENT test hub 26.4
+on:
+  push:
+    branches: ['filament-test-hub/26.4']
+    paths:
+      - 'filament-test-hub/**'
+      - '.github/workflows/filament-test-hub.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: darkkyoung/Minecraft_BountyHunter
+          ref: a6fa67f840baf58a1e38bfb1756109933a4febcc
+          path: hub-sources/bh
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: darkkyoung/Minecraft_BedDefense
+          ref: 20f765097379de956312f4c00ae3dc772903ebb9
+          path: hub-sources/bd
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: darkkyoung/Minecraft_Say_it
+          ref: ab17bea77492b87f784d4cf8051f0d68b16e3826
+          path: hub-sources/si
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.0'
+      - name: Compile standalone hub
+        run: gradle -p filament-test-hub/core jar --no-daemon --stacktrace
+      - name: Stage exact private test adapters (no upstream edits)
+        run: |
+          set -eux
+          core="$PWD/filament-test-hub/core/build/libs/filamenthub-0.1.0+26.4.jar"
+          test -f "$core"
+          python3 filament-test-hub/scripts/stage.py --sources hub-sources --core "$core"
+          for mode in bh bd si; do
+            git -C "hub-sources/$mode" diff --check
+            gradle -p "hub-sources/$mode" jar --no-daemon --stacktrace
+          done
+      - name: Verify and assemble isolated mods directory
+        run: |
+          python3 filament-test-hub/scripts/pack.py
+      - name: Prepare Mesa CPU graphics
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers xvfb
+      - name: Switch four times in a real Minecraft client
+        timeout-minutes: 12
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          SDL_VIDEO_DRIVER: x11
+          JAVA_TOOL_OPTIONS: '-Drenderpearl.vulkan.allowcpudevice=true'
+        run: |
+          set -eo pipefail
+          cd filament-test-hub/core
+          gradle downloadAssets --no-daemon
+          xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon --stacktrace | tee client.log
+          grep -F 'FILAMENT switch BOUNTY -> BED -> SAY -> BOUNTY passed' client.log
+      - name: Upload verified test pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: filament-test-26.4
+          path: filament-test-hub/dist/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: filament-test-hub-evidence
+          path: |
+            filament-test-hub/core/client.log
+            filament-test-hub/core/build/run/clientGameTest/**/*.png
+            filament-test-hub/core/run/clientGameTest/**/*.png
+          if-no-files-found: warn
+          retention-days: 30

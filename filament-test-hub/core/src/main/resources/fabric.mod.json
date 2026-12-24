@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "filamenthub",
+  "version": "0.1.0+26.4",
+  "name": "FILAMENT Test Hub",
+  "description": "Isolated singleplayer developer test hub for Minecraft 26.4.",
+  "environment": "*",
+  "entrypoints": { "client": ["com.darkkyoung.filamenthub.HubClient"] },
+  "mixins": [{"config":"filamenthub.mixins.json","environment":"client"}],
+  "depends": {"minecraft":"=26.4", "fabricloader":">=0.20.1","fabric-api":">=0.169.3+26.4","java":">=25"}
+}

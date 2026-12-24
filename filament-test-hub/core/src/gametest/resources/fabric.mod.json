@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"filamenthub-gametest","version":"1.0.0","entrypoints":{"fabric-client-gametest":["com.darkkyoung.filamenthub.HubClientTest"]},"depends":{"filamenthub":"*","bountyhunter":"*","beddefense":"*","sayit":"*"}}

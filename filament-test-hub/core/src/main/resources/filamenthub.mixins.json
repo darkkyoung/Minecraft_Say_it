@@ -1,0 +1,1 @@
+{"required":true,"package":"com.darkkyoung.filamenthub.mixin","compatibilityLevel":"JAVA_25","client":["StorageAccess"],"injectors":{"defaultRequire":1}}
