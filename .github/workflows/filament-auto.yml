@@ -1,0 +1,12 @@
+name: FILAMENT Test Hub automatic refresh (26.4)
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  refresh:
+    uses: darkkyoung/Minecraft_Say_it/.github/workflows/filament-test-hub.yml@filament-test-hub/26.4
+    permissions:
+      contents: write
