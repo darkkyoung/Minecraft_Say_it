@@ -6,57 +6,84 @@ on:
       - 'filament-test-hub/**'
       - '.github/workflows/filament-test-hub.yml'
   workflow_dispatch:
+  workflow_call:
+concurrency:
+  group: filament-hub-26.4-auto
+  cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   hub:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    outputs:
+      skip: ${{ steps.resolve.outputs.skip }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      hub_sha: ${{ steps.hubref.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: filament-test-hub/26.4
           persist-credentials: false
+      - id: hubref
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: resolve
+        name: Resolve the current 26.4 source revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 filament-test-hub/scripts/resolve.py
       - uses: actions/checkout@v4
+        if: steps.resolve.outputs.skip != 'true'
         with:
           repository: darkkyoung/Minecraft_BountyHunter
-          ref: a6fa67f840baf58a1e38bfb1756109933a4febcc
+          ref: ${{ steps.resolve.outputs.bh }}
           path: hub-sources/bh
           persist-credentials: false
       - uses: actions/checkout@v4
+        if: steps.resolve.outputs.skip != 'true'
         with:
           repository: darkkyoung/Minecraft_BedDefense
-          ref: 20f765097379de956312f4c00ae3dc772903ebb9
+          ref: ${{ steps.resolve.outputs.bd }}
           path: hub-sources/bd
           persist-credentials: false
       - uses: actions/checkout@v4
+        if: steps.resolve.outputs.skip != 'true'
         with:
           repository: darkkyoung/Minecraft_Say_it
-          ref: ab17bea77492b87f784d4cf8051f0d68b16e3826
+          ref: ${{ steps.resolve.outputs.si }}
           path: hub-sources/si
           persist-credentials: false
       - uses: actions/setup-java@v4
+        if: steps.resolve.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.resolve.outputs.skip != 'true'
         with:
           gradle-version: '9.8.0'
       - name: Compile standalone hub
+        if: steps.resolve.outputs.skip != 'true'
         run: gradle -p filament-test-hub/core jar --no-daemon --stacktrace
       - name: Stage exact private test adapters (no upstream edits)
+        if: steps.resolve.outputs.skip != 'true'
         run: |
           set -eux
           core="$PWD/filament-test-hub/core/build/libs/filamenthub-0.1.0+26.4.jar"
           test -f "$core"
-          python3 filament-test-hub/scripts/stage.py --sources hub-sources --core "$core"
+          python3 filament-test-hub/scripts/stage.py --sources hub-sources --core "$core" --lock filament-test-hub/sources.json
           for mode in bh bd si; do
             git -C "hub-sources/$mode" diff --check
             gradle -p "hub-sources/$mode" jar --no-daemon --stacktrace
           done
       - name: Verify and assemble isolated mods directory
+        if: steps.resolve.outputs.skip != 'true'
         run: |
           python3 filament-test-hub/scripts/pack.py
       - name: Preserve compiled candidate for diagnostics
+        if: steps.resolve.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: filament-compiled-unverified
@@ -64,10 +91,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Prepare Mesa CPU graphics
+        if: steps.resolve.outputs.skip != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers xvfb
       - name: Switch four times in a real Minecraft client
+        if: steps.resolve.outputs.skip != 'true'
         timeout-minutes: 12
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -80,6 +109,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon --stacktrace | tee client.log
           grep -F 'FILAMENT switch BOUNTY -> BED -> SAY -> BOUNTY passed' client.log
       - name: Upload verified test pack
+        if: steps.resolve.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: filament-test-26.4
@@ -87,7 +117,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload logs and screenshots
-        if: always()
+        if: always() && steps.resolve.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: filament-test-hub-evidence
@@ -97,3 +127,70 @@ jobs:
             filament-test-hub/core/run/clientGameTest/**/*.png
           if-no-files-found: warn
           retention-days: 30
+      - name: Package the verified update
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: python3 filament-test-hub/scripts/release.py
+      - name: Stage release assets for isolated publish job
+        if: steps.resolve.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: filament-publish-26.4
+          path: filament-test-hub/publish/
+          if-no-files-found: error
+          retention-days: 7
+  updater-windows:
+    needs: hub
+    if: needs.hub.outputs.skip == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.hub.outputs.hub_sha }}
+          persist-credentials: false
+      - name: Test updater under Windows PowerShell 5.1
+        shell: powershell
+        run: ./filament-test-hub/updater/Update-Filament.ps1 -SelfTest
+  publish:
+    needs: [hub, updater-windows]
+    if: needs.hub.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: filament-publish-26.4
+          path: publish
+      - name: Publish only the successfully tested pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.hub.outputs.tag }}
+          HUB_SHA: ${{ needs.hub.outputs.hub_sha }}
+        run: |
+          set -euxo pipefail
+          [[ "$TAG" =~ ^filament-hub-26[.]4-[a-f0-9]{64}$ ]]
+          [[ "$HUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          p=Path("publish")
+          m=json.loads((p/"filament-manifest.json").read_text())
+          z=p/"filament-test-26.4.zip"
+          assert m["tag"]==os.environ["TAG"] and m["hubCommit"]==os.environ["HUB_SHA"]
+          assert m["archive"]["sha256"]==hashlib.sha256(z.read_bytes()).hexdigest()
+          assert m["archive"]["size"]==z.stat().st_size
+          PY
+          # A draft cannot be seen by the updater. Publish only after all assets exist.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release.json; then
+            test "$(jq -r .isDraft release.json)" = true
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$HUB_SHA" --draft --prerelease --latest=false --title "FILAMENT Test Hub 26.4 — ${TAG:18:12}" --notes "Verified BountyHunter, BedDefense and Say It integration test pack. Standalone builds are unchanged. Download FILAMENT-Updater.zip to update the isolated test profile."
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" publish/filament-manifest.json publish/filament-test-26.4.zip publish/FILAMENT-Updater.zip --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

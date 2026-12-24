@@ -5,12 +5,9 @@ root=Path("filament-test-hub")
 dist=root/"dist"; mods=dist/"mods"
 runtime=root/"core/runtime-mods"
 mods.mkdir(parents=True,exist_ok=True);runtime.mkdir(parents=True,exist_ok=True)
-expected={
-    "bountyhunter":("hub-sources/bh","0.1.0-alpha.26-hub.1+26.4"),
-    "beddefense":("hub-sources/bd","0.2.0-alpha.28-hub.1+26.4"),
-    "sayit":("hub-sources/si","0.6.8-voice-lab.3-hub.1+26.4"),
-    "filamenthub":(str(root/"core"),"0.1.0+26.4"),
-}
+expected=json.loads((root/"expected.json").read_text())
+expected["filamenthub"]=(str(root/"core"),"0.1.0+26.4")
+assert set(expected)=={"bountyhunter","beddefense","sayit","filamenthub"}
 for mod,(project,version) in expected.items():
     found=[]
     for jar in (Path(project)/"build/libs").glob("*.jar"):
@@ -30,6 +27,7 @@ fabric="fabric-api-0.169.3+26.4.jar"
 url="https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.3+26.4/"+fabric
 with urllib.request.urlopen(url,timeout=60) as response, (mods/fabric).open("wb") as file:shutil.copyfileobj(response,file)
 with zipfile.ZipFile(mods/fabric) as z:
-    assert json.loads(z.read("fabric.mod.json"))["id"]=="fabric-api"
+    api=json.loads(z.read("fabric.mod.json"))
+    assert api["id"]=="fabric-api" and api["version"]=="0.169.3+26.4"
 shutil.copyfile(root/"README.md",dist/"README.md")
 (dist/"SHA256SUMS.txt").write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest()+"  mods/"+p.name+"\n" for p in sorted(mods.glob("*.jar"))))

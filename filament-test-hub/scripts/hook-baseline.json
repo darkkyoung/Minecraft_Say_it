@@ -1,0 +1,266 @@
+{
+  "bd": {
+    "src/gametest/resources/fabric.mod.json": {
+      "entrypoints": {
+        "fabric-client-gametest": [
+          "com.darkkyoung.beddefense.ClientHudGameTest"
+        ],
+        "fabric-gametest": [
+          "com.darkkyoung.beddefense.PlayableChallengeGameTest"
+        ]
+      },
+      "mixins": null
+    },
+    "src/main/java/com/darkkyoung/beddefense/BedDefense.java": {
+      "CommandRegistrationCallback.EVENT.register": 1,
+      "ServerEntityEvents.ENTITY_LOAD.register": 2,
+      "ServerEntityEvents.ENTITY_UNLOAD.register": 1,
+      "ServerLifecycleEvents.SERVER_STOPPED.register": 1,
+      "ServerLivingEntityEvents.AFTER_DEATH.register": 1,
+      "ServerLivingEntityEvents.MOB_CONVERSION.register": 1,
+      "ServerTickEvents.END_SERVER_TICK.register": 1,
+      "ServerTickEvents.START_SERVER_TICK.register": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/ChallengeLifecycle.java": {
+      "ServerPlayerEvents.AFTER_RESPAWN.register": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/ChallengeMenu.java": {
+      "ServerPlayConnectionEvents.JOIN.register": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/SpawnBedPrototype.java": {
+      "PlayerBlockBreakEvents.BEFORE.register": 1,
+      "UseBlockCallback.EVENT.register": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/client/BedDefenseClient.java": {
+      "ClientPlayNetworking.registerGlobalReceiver": 7,
+      "ClientTickEvents.END_CLIENT_TICK.register": 1,
+      "HudElementRegistry.addLast": 2
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/BedChunkMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/BedPlayerMixin.java": {
+      "@Inject": 3
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/BossBarLayoutMixin.java": {
+      "@ModifyConstant": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/DragonEntityMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/DragonFightMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/HardcoreHeartsMixin.java": {
+      "@ModifyVariable": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/HorrorCameraMixin.java": {
+      "@Inject": 2
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/HorrorClientMovementMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/HorrorHudMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/HorrorMovementMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/HorrorPostMixin.java": {
+      "@Inject": 2
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/RaidHuskWaterMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/RaidMobMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/RaidZombieWaterMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/RecoveryGhostRecipeMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/java/com/darkkyoung/beddefense/mixin/WelcomeChatHeightMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/resources/beddefense.mixins.json": {
+      "client": [
+        "HardcoreHeartsMixin",
+        "HorrorClientMovementMixin",
+        "HorrorCameraMixin",
+        "HorrorPostMixin",
+        "HorrorHudMixin",
+        "BossBarLayoutMixin",
+        "WelcomeChatHeightMixin",
+        "RecoveryGhostRecipeMixin"
+      ],
+      "compatibilityLevel": "JAVA_25",
+      "injectors": {
+        "defaultRequire": 1
+      },
+      "mixins": [
+        "BedChunkMixin",
+        "BedPlayerMixin",
+        "HorrorMovementMixin",
+        "DragonFightMixin",
+        "RaidMobMixin",
+        "MobGoalAccessor",
+        "DisplayOutlineInvoker",
+        "BlockDisplayOutlineInvoker",
+        "DragonEntityMixin",
+        "RaidZombieWaterMixin",
+        "RaidHuskWaterMixin"
+      ],
+      "package": "com.darkkyoung.beddefense.mixin",
+      "required": true
+    },
+    "src/main/resources/fabric.mod.json": {
+      "entrypoints": {
+        "client": [
+          "com.darkkyoung.beddefense.client.BedDefenseClient"
+        ],
+        "main": [
+          "com.darkkyoung.beddefense.BedDefense"
+        ]
+      },
+      "mixins": [
+        "beddefense.mixins.json"
+      ]
+    }
+  },
+  "bh": {
+    "src/gametest/java/com/darkkyoung/bountyhunter/ClientBootGameTest.java": {
+      "ClientReceiveMessageEvents.GAME.register": 1
+    },
+    "src/gametest/resources/fabric.mod.json": {
+      "entrypoints": {
+        "fabric-client-gametest": [
+          "com.darkkyoung.bountyhunter.ClientBootGameTest"
+        ],
+        "fabric-gametest": [
+          "com.darkkyoung.bountyhunter.FirstBootGameTest",
+          "com.darkkyoung.bountyhunter.fabric.BountyServerGameTest"
+        ]
+      },
+      "mixins": null
+    },
+    "src/main/java/com/darkkyoung/bountyhunter/client/BountyClient.java": {
+      "ClientPlayConnectionEvents.DISCONNECT.register": 1,
+      "ClientPlayNetworking.registerGlobalReceiver": 16,
+      "ClientTickEvents.END_CLIENT_TICK.register": 1,
+      "HudElementRegistry.addLast": 1,
+      "KeyMappingHelper.registerKeyMapping": 3
+    },
+    "src/main/java/com/darkkyoung/bountyhunter/fabric/BountyCommands.java": {
+      "CommandRegistrationCallback.EVENT.register": 1
+    },
+    "src/main/java/com/darkkyoung/bountyhunter/fabric/BountyServer.java": {
+      "ServerLifecycleEvents.AFTER_SAVE.register": 1,
+      "ServerLifecycleEvents.BEFORE_SAVE.register": 1,
+      "ServerLifecycleEvents.SERVER_STARTED.register": 1,
+      "ServerLifecycleEvents.SERVER_STOPPED.register": 1,
+      "ServerLifecycleEvents.SERVER_STOPPING.register": 2,
+      "ServerLivingEntityEvents.ALLOW_DAMAGE.register": 1,
+      "ServerPlayConnectionEvents.DISCONNECT.register": 1,
+      "ServerPlayConnectionEvents.JOIN.register": 1,
+      "ServerPlayNetworking.registerGlobalReceiver": 4,
+      "ServerTickEvents.END_SERVER_TICK.register": 6
+    },
+    "src/main/java/com/darkkyoung/bountyhunter/mixin/BossHealthOverlayMixin.java": {
+      "@WrapMethod": 1
+    },
+    "src/main/java/com/darkkyoung/bountyhunter/mixin/MinecraftUseMixin.java": {
+      "@Inject": 1
+    },
+    "src/main/resources/bountyhunter.client.mixins.json": {
+      "client": [
+        "MinecraftUseMixin",
+        "CarriedItemAccess",
+        "ToastManagerAccess",
+        "ToastInstanceAccess",
+        "BossHealthOverlayMixin",
+        "ItemDisplayAccess",
+        "DisplayAccess"
+      ],
+      "injectors": {
+        "defaultRequire": 1
+      },
+      "package": "com.darkkyoung.bountyhunter.mixin",
+      "required": true
+    },
+    "src/main/resources/fabric.mod.json": {
+      "entrypoints": {
+        "client": [
+          "com.darkkyoung.bountyhunter.client.BountyClient"
+        ],
+        "main": [
+          "com.darkkyoung.bountyhunter.BountyHunter"
+        ]
+      },
+      "mixins": [
+        {
+          "config": "bountyhunter.client.mixins.json",
+          "environment": "client"
+        }
+      ]
+    }
+  },
+  "si": {
+    "src/gametest/java/com/darkkyoung/sayit/SayItClientTest.java": {
+      "ClientReceiveMessageEvents.GAME.register": 1
+    },
+    "src/gametest/resources/fabric.mod.json": {
+      "entrypoints": {
+        "fabric-client-gametest": [
+          "com.darkkyoung.sayit.SayItClientTest"
+        ],
+        "fabric-gametest": [
+          "com.darkkyoung.sayit.EraseGameTest"
+        ]
+      },
+      "mixins": null
+    },
+    "src/main/java/com/darkkyoung/sayit/SayIt.java": {
+      "ServerLifecycleEvents.SERVER_STOPPED.register": 1,
+      "ServerPlayConnectionEvents.DISCONNECT.register": 1,
+      "ServerPlayConnectionEvents.JOIN.register": 1,
+      "ServerPlayNetworking.registerGlobalReceiver": 2,
+      "ServerTickEvents.END_SERVER_TICK.register": 1
+    },
+    "src/main/java/com/darkkyoung/sayit/SayItClient.java": {
+      "ClientCommandRegistrationCallback.EVENT.register": 1,
+      "ClientPlayConnectionEvents.DISCONNECT.register": 1,
+      "ClientPlayNetworking.registerGlobalReceiver": 2,
+      "ClientTickEvents.END_CLIENT_TICK.register": 1,
+      "HudElementRegistry.addLast": 2,
+      "KeyMappingHelper.registerKeyMapping": 3
+    },
+    "src/main/java/com/darkkyoung/sayit/mixin/CascadeDrops.java": {
+      "@Inject": 2
+    },
+    "src/main/resources/fabric.mod.json": {
+      "entrypoints": {
+        "client": [
+          "com.darkkyoung.sayit.SayItClient"
+        ],
+        "main": [
+          "com.darkkyoung.sayit.SayIt"
+        ]
+      },
+      "mixins": [
+        "sayit.mixins.json"
+      ]
+    },
+    "src/main/resources/sayit.mixins.json": {
+      "injectors": {
+        "defaultRequire": 1
+      },
+      "mixins": [
+        "CascadeDrops"
+      ],
+      "package": "com.darkkyoung.sayit.mixin",
+      "required": true
+    }
+  }
+}

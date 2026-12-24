@@ -1,12 +1,9 @@
-"""Apply isolated, fail-closed adapters to exact pinned source snapshots, never upstream."""
+"""Apply isolated, fail-closed adapters to exact resolved source snapshots, never upstream."""
 from pathlib import Path
 import argparse, json, re, subprocess
+from resolve import STREAMS, SHA
+from audit import verify
 
-BASE = {
-    "bh": ("bountyhunter", "a6fa67f840baf58a1e38bfb1756109933a4febcc"),
-    "bd": ("beddefense", "20f765097379de956312f4c00ae3dc772903ebb9"),
-    "si": ("sayit", "ab17bea77492b87f784d4cf8051f0d68b16e3826"),
-}
 HUB="com.darkkyoung.filamenthub.ModeGate"
 KEYS="com.darkkyoung.filamenthub.HubKeys"
 class Stage:
@@ -64,9 +61,17 @@ class Stage:
                 path.write_text("\n".join(line.rstrip() for line in path.read_text().splitlines())+"\n")
         props=self.root/"gradle.properties"
         s=props.read_text()
+        settings=dict(line.split("=",1) for line in s.splitlines() if "=" in line and not line.startswith("#"))
+        for key, value in {"minecraft_version":"26.4","loader_version":"0.20.1","fabric_api_version":"0.169.3+26.4"}.items():
+            if settings.get(key)!=value: raise RuntimeError(f"{self.slug}: incompatible {key}: {settings.get(key)}")
+        original=settings["version"]
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?(?:\+26\.4)?",original) or "-hub." in original:
+            raise RuntimeError("Unexpected upstream version: "+original)
+        version=original.removesuffix("+26.4")+"-hub.1+26.4"
         s,n=re.subn(r"^version=(.*)$",lambda m:"version="+m[1].replace("+26.4","")+"-hub.1"+("" if self.slug=="sayit" else "+26.4"),s,flags=re.M)
         assert n==1
         props.write_text(s)
+        self.version=version
         m=self.root/"src/main/resources/fabric.mod.json"
         # Unexpanded template values remain strings; preserve the project metadata.
         data=json.loads(m.read_text())
@@ -140,10 +145,21 @@ def say(t):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--sources",type=Path,required=True);ap.add_argument("--core",type=Path,required=True)
+    ap.add_argument("--lock",type=Path,required=True)
     args=ap.parse_args()
-    for directory,(slug,sha) in BASE.items():
+    lock=json.loads(args.lock.read_text())
+    if lock["minecraft"]!="26.4" or set(lock["sources"])!=set(STREAMS): raise RuntimeError("Invalid source lock")
+    expected={}
+    for directory,(repo,branch,slug) in STREAMS.items():
+        source=lock["sources"][directory]
+        sha=source["sha"]
+        if source["repo"]!=repo or source["slug"]!=slug or source["branch"] not in ({branch,"main"} if directory=="si" else {branch}) or not SHA.fullmatch(sha):
+            raise RuntimeError("Invalid source: "+directory)
         t=Stage(args.sources/directory,slug,sha)
+        verify(directory,args.sources/directory)
         {"bh":bounty,"bd":bed,"si":say}[directory](t)
         t.finish(args.core)
-        print("STAGED",slug,sha)
+        expected[slug]=[str(args.sources/directory),t.version]
+        print("STAGED",slug,sha,t.version)
+    args.lock.with_name("expected.json").write_text(json.dumps(expected,indent=2)+"\n")
 if __name__=="__main__":main()
