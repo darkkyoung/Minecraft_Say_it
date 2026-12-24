@@ -1,11 +1,12 @@
 FILAMENT Test Hub 26.4 updater
 1. Extract both files into a convenient folder, outside Minecraft.
-2. Fully close Minecraft (and other Java processes).
+2. Fully close Minecraft, Minecraft Launcher (including its window), and other Java processes.
 3. Double-click FILAMENT-Update.cmd before starting the testing profile.
-4. The updater opens the official launcher if detected. In the launcher start the existing Fabric 26.4 / Loader 0.20.1
-   installation with game directory %APPDATA%\.minecraft\filament-test-26.4.
-   On first use, manually create this separate launcher installation.
-The updater never changes standalone mods, saves, configuration or launcher profiles.
+4. The updater registers FILAMENT 26.4 automatically in the official launcher, then opens it if detected.
+   It uses the existing Fabric Loader 0.20.1 version for Minecraft 26.4 and the isolated game directory
+   %APPDATA%\.minecraft\filament-test-26.4. Select FILAMENT 26.4 to play.
+   If the official Fabric version is absent, install it before retrying.
+The updater never changes standalone mods, saves or configuration. Only the dedicated FILAMENT launcher entry is added or repaired. Original launcher JSON files are backed up; other entries are preserved.
 It selects only verified FILAMENT pre-releases, checks SHA-256 and stages before swap;
 previous packs are retained in .filament-backup-* folders in the test directory.
 No continuous background process or global PowerShell policy changes.

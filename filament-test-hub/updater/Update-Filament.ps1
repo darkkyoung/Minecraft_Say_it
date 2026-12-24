@@ -1,4 +1,4 @@
-# Updates only the isolated FILAMENT Fabric 26.4 mods directory.
+# Updates only the isolated FILAMENT Fabric 26.4 mods directory and its dedicated launcher profile.
 param([switch]$SelfTest,[string]$PackDirectory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -116,6 +116,128 @@ function Install-Pack($root,$archive,$m,[switch]$SimulateSwapFailure) {
     if (Test-Path -LiteralPath $backup) { Write-Host "Previous pack retained: $backup" }
     return 'updated'
 }
+# Minecraft Launcher's own JSON may contain arbitrary unrelated profile settings.
+# Use .NET's JSON dictionary serializer rather than rebuilding the profile list.
+$FabricVersion = 'fabric-loader-0.20.1-26.4'
+$LauncherProfileKey = 'filament-test-managed-26.4'
+$LauncherProfileName = 'FILAMENT 26.4'
+function Assert-LauncherClosed {
+    if (!$SelfTest -and @(Get-Process -Name 'MinecraftLauncher*','Minecraft Launcher*','Minecraft*Launcher*' -ErrorAction SilentlyContinue).Count -gt 0) {
+        throw 'Close Minecraft Launcher completely (including its window) and run FILAMENT-Update.cmd again.'
+    }
+}
+function New-JsonSerializer {
+    Add-Type -AssemblyName System.Web.Extensions
+    $json=New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $json.MaxJsonLength=16777216
+    $json.RecursionLimit=100
+    return $json
+}
+function Read-JsonObject($path,$json) {
+    Assert-Plain $path
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "File missing: $path" }
+    $doc=$json.DeserializeObject([IO.File]::ReadAllText($path))
+    if ($doc -isnot [System.Collections.IDictionary]) { throw "Expected JSON object: $path" }
+    return ,$doc
+}
+function Same-Directory($a,$b) {
+    if ($a -isnot [string] -or [string]::IsNullOrWhiteSpace($a) -or ![IO.Path]::IsPathRooted($a)) {return $false}
+    try { return [IO.Path]::GetFullPath($a).TrimEnd([char[]]@('\','/')) -ieq [IO.Path]::GetFullPath($b).TrimEnd([char[]]@('\','/')) } catch {return $false}
+}
+function Register-LauncherProfile($minecraft,$root) {
+    Assert-LauncherClosed
+    Assert-Plain $minecraft
+    Assert-Plain $root
+    if (!(Same-Directory $root (Join-Path $minecraft 'filament-test-26.4'))) {throw 'Invalid FILAMENT game directory.'}
+    $json=New-JsonSerializer
+    # Reuse the dedicated official Fabric loader entry that's already installed.
+    # Never copy another mod's customized loader profile or modify global versions.
+    $versions=Join-Path $minecraft 'versions'
+    $versionDir=Join-Path $versions $FabricVersion
+    Assert-Plain $versions; Assert-Plain $versionDir
+    $versionPath=Join-Path $versionDir ($FabricVersion+'.json')
+    if (!(Test-Path -LiteralPath $versionPath -PathType Leaf)) {
+        throw 'Fabric Loader 0.20.1 for Minecraft 26.4 is missing. Install it with the official Fabric installer, then retry.'
+    }
+    $v=Read-JsonObject $versionPath $json
+    if ($v['id'] -cne $FabricVersion -or $v['inheritsFrom'] -cne '26.4' -or $v['mainClass'] -cne 'net.fabricmc.loader.impl.launch.knot.KnotClient') {
+        throw 'The installed Fabric 26.4 version is not a compatible official loader profile.'
+    }
+    $paths=@(foreach ($n in @('launcher_profiles.json','launcher_profiles_microsoft_store.json')) {
+        $p=Join-Path $minecraft $n
+        if (Test-Path -LiteralPath $p) {Assert-Plain $p; if (!(Test-Path -LiteralPath $p -PathType Leaf)) {throw "Invalid launcher profile path: $p"}; $p}
+    })
+    if ($paths.Count -eq 0) {throw 'Official Minecraft Launcher profiles not found. Open it once, close it completely, then retry.'}
+    # Validate *all* profile files and build a plan before touching either one.
+    $plans=@()
+    foreach ($path in $paths) {
+        $before=Hash $path
+        $doc=Read-JsonObject $path $json
+        if (!$doc.ContainsKey('profiles') -or $doc['profiles'] -isnot [System.Collections.IDictionary]) {throw "Invalid launcher profiles: $path"}
+        $profiles=$doc['profiles']
+        if ($profiles.ContainsKey($LauncherProfileKey)) {
+            $existing=$profiles[$LauncherProfileKey]
+            if ($existing -isnot [System.Collections.IDictionary] -or !(Same-Directory $existing['gameDir'] $root)) {
+                throw "FILAMENT profile ID is already in use for another directory: $path"
+            }
+            if ($existing['lastVersionId'] -ceq $FabricVersion -and $existing['type'] -ceq 'custom' -and ![string]::IsNullOrWhiteSpace($existing['name'])) {continue}
+            $existing['lastVersionId']=$FabricVersion
+            $existing['type']='custom'
+            if ([string]::IsNullOrWhiteSpace($existing['name'])) {$existing['name']=$LauncherProfileName}
+        } else {
+            # Respect an already configured manual entry with the requested name,
+            # directory and version. Do not commandeer or rename generic Fabric.
+            $manual=$false
+            foreach ($k in $profiles.Keys) {
+                $p=$profiles[$k]
+                if ($p -is [System.Collections.IDictionary] -and $p['name'] -ieq $LauncherProfileName) {
+                    if ((Same-Directory $p['gameDir'] $root) -and $p['lastVersionId'] -ceq $FabricVersion) {$manual=$true}
+                    else {throw "An existing '$LauncherProfileName' profile points elsewhere. Rename it manually and retry."}
+                }
+            }
+            if ($manual) {continue}
+            $profiles[$LauncherProfileKey]=@{
+                name=$LauncherProfileName;type='custom';gameDir=$root;lastVersionId=$FabricVersion
+                icon='Grass';created=[DateTime]::UtcNow.ToString('o');lastUsed=[DateTime]::UtcNow.ToString('o')
+            }
+        }
+        $nonce=[Guid]::NewGuid().ToString('N')
+        $plans+= [pscustomobject]@{
+            Path=$path; Before=$before; Content=$json.Serialize($doc)
+            Stage=($path+'.filament-stage-'+$nonce); Backup=($path+'.filament-backup-'+$nonce)
+        }
+    }
+    if ($plans.Count -eq 0) {Write-Host 'FILAMENT launcher profile is already registered.'; return}
+    $committed=@()
+    try {
+        foreach ($plan in $plans) {
+            [IO.File]::WriteAllText($plan.Stage,$plan.Content,(New-Object Text.UTF8Encoding($false)))
+        }
+        foreach ($plan in $plans) {
+            Assert-LauncherClosed
+            Assert-Plain $plan.Path
+            if ((Hash $plan.Path) -cne $plan.Before) {throw 'Launcher profiles changed during update. Close the launcher and retry.'}
+            [IO.File]::Replace($plan.Stage,$plan.Path,$plan.Backup)
+            $committed+= $plan
+        }
+    } catch {
+        $originalError=$_
+        foreach ($plan in $committed) {
+            try {
+                # Do not overwrite a profile the launcher may already have changed.
+                if ([IO.File]::ReadAllText($plan.Path) -cne $plan.Content) {throw 'Profile changed after replacement'}
+                [IO.File]::Replace($plan.Backup,$plan.Path,$null)
+            } catch {Write-Warning "Profile rollback needs manual attention; backup retained at $($plan.Backup): $_"}
+        }
+        throw $originalError
+    } finally {
+        foreach ($plan in $plans) {
+            if (Test-Path -LiteralPath $plan.Stage) {Remove-Item -LiteralPath $plan.Stage -Force}
+        }
+    }
+    Write-Host "Registered $LauncherProfileName in $($plans.Count) launcher profile file(s). Original files backed up beside them."
+}
+
 function Start-OfficialLauncher {
     try {
         foreach ($base in @(${env:ProgramFiles(x86)},$env:ProgramFiles,$env:LOCALAPPDATA)) {
@@ -133,6 +255,63 @@ function Start-OfficialLauncher {
     } catch { Write-Host "Launcher discovery: $($_.Exception.Message)" }
     Write-Host 'Open the official Minecraft Launcher manually and select FILAMENT Fabric 26.4.'
 }
+function Run-ProfileTests($temp) {
+    $mc=Join-Path $temp 'fake-minecraft'
+    $instance=Join-Path $mc 'filament-test-26.4'
+    $versionDir=Join-Path (Join-Path $mc 'versions') $FabricVersion
+    New-Item -ItemType Directory -Path $instance,$versionDir -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $versionDir ($FabricVersion+'.json')),('{"id":"'+$FabricVersion+'","inheritsFrom":"26.4","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient"}'))
+    $json=New-JsonSerializer
+    $original=@{
+        profiles=@{
+            'bounty-managed-26.4'=@{name='Bounty Hunter 26.4';gameDir='C:\other\bounty';lastVersionId='bounty-fabric-0.20.1-26.4';javaArgs='-Xmx4G';created='2026-12-21T03:00:00.000Z'}
+            'fabric-stock'=@{name='Fabric Loader 26.4';lastVersionId=$FabricVersion;type='custom'}
+            'sayit-managed-26.4'=@{name='Say It! 26.4';gameDir='C:\other\sayit';lastVersionId='sayit-fabric-0.20.1-26.4'}
+            'bed-managed-26.4'=@{name='Bed Defense 26.4';gameDir='C:\other\bed';lastVersionId='bed-fabric-0.20.1-26.4'}
+        }
+        selectedProfile='fabric-stock'
+        settings=@{enableSnapshots=$false;locale='ko-kr';testArray=@(1,'abc',$true)}
+    }
+    $initial=$json.Serialize($original)
+    $paths=@((Join-Path $mc 'launcher_profiles.json'),(Join-Path $mc 'launcher_profiles_microsoft_store.json'))
+    foreach ($p in $paths) {[IO.File]::WriteAllText($p,$initial)}
+    Register-LauncherProfile $mc $instance
+    $hashes=@()
+    foreach ($p in $paths) {
+        $doc=Read-JsonObject $p $json
+        $new=$doc['profiles'][$LauncherProfileKey]
+        if ($new['name'] -cne $LauncherProfileName -or $new['lastVersionId'] -cne $FabricVersion -or !(Same-Directory $new['gameDir'] $instance) -or $doc['profiles'].Count -ne 5) {throw 'Profile was not registered correctly'}
+        $null=$doc['profiles'].Remove($LauncherProfileKey)
+        $check=$json.Serialize($doc)
+        if ($check -cne ($json.Serialize($json.DeserializeObject($initial)))) {throw 'Unrelated launcher profile or setting changed'}
+        $hashes+=Hash $p
+    }
+    if (@(Get-ChildItem -LiteralPath $mc -Filter '*.filament-backup-*').Count -ne 2) {throw 'Missing launcher profile backups'}
+    Register-LauncherProfile $mc $instance
+    if ((Hash $paths[0]) -cne $hashes[0] -or (Hash $paths[1]) -cne $hashes[1]) {throw 'Profile registration was not idempotent'}
+    # Lost managed entry: the already-current path must be able to recreate it.
+    [IO.File]::WriteAllText($paths[0],$initial)
+    Register-LauncherProfile $mc $instance
+    $repaired=Read-JsonObject $paths[0] $json
+    if (!$repaired['profiles'].ContainsKey($LauncherProfileKey)) {throw 'Missing profile was not repaired'}
+    # Wrong directory using the managed key must not mutate either file.
+    $bad=$json.DeserializeObject($initial)
+    $bad['profiles'][$LauncherProfileKey]=@{name=$LauncherProfileName;gameDir='C:\other\unsafe';lastVersionId=$FabricVersion}
+    [IO.File]::WriteAllText($paths[1],$json.Serialize($bad))
+    [IO.File]::WriteAllText($paths[0],$initial)
+    $a=Hash $paths[0];$b=Hash $paths[1]
+    $failed=$false;try {Register-LauncherProfile $mc $instance} catch {$failed=$true}
+    if (!$failed -or (Hash $paths[0]) -cne $a -or (Hash $paths[1]) -cne $b) {throw 'Conflicting launcher profile was not protected'}
+    # Respect a correct manual entry and do not create a duplicate.
+    $manual=$json.DeserializeObject($initial)
+    $manual['profiles']['manual-filament']=@{name=$LauncherProfileName;gameDir=$instance;lastVersionId=$FabricVersion;type='custom'}
+    foreach ($p in $paths) {[IO.File]::WriteAllText($p,$json.Serialize($manual))}
+    $a=Hash $paths[0];$b=Hash $paths[1]
+    Register-LauncherProfile $mc $instance
+    if ((Hash $paths[0]) -cne $a -or (Hash $paths[1]) -cne $b) {throw 'Manual profile changed'}
+    Write-Host 'Launcher profile creation, repair, preservation and no-op passed'
+}
+
 function Run-Tests {
     $temp=Join-Path ([IO.Path]::GetTempPath()) ('filament-test-'+[Guid]::NewGuid())
     New-Item -ItemType Directory -Path $temp | Out-Null
@@ -182,6 +361,7 @@ function Run-Tests {
             }
             Write-Host 'Production pack install passed'
         }
+        Run-ProfileTests $temp
         Write-Host 'FILAMENT updater self-test passed' 
     } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
 }
@@ -190,6 +370,7 @@ try {
     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
     $root=Join-Path (Join-Path $env:APPDATA '.minecraft') 'filament-test-26.4'
     Assert-Profile $root
+    Assert-LauncherClosed
     if (@(Get-Process -Name java,javaw -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Close Minecraft and other Java processes before updating.' }
     $mutex=New-Object Threading.Mutex($false,'Local\FILAMENT-Test-26.4-Update')
     if (!$mutex.WaitOne(0)) { throw 'An update is already running.' }
@@ -216,12 +397,18 @@ try {
         Check-File $manifestPath $asset.digest.Substring(7) $asset.size
         $m=Get-Manifest (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
         if ($m.tag -cne $release.tag_name) { throw 'Release/manifest mismatch' }
-        if (Test-Installed $root $m) { Write-Host 'FILAMENT is already up to date.'; Start-OfficialLauncher; exit 0 }
+        if (Test-Installed $root $m) {
+            Write-Host 'FILAMENT is already up to date.'
+            Register-LauncherProfile (Split-Path -Parent $root) $root
+            Start-OfficialLauncher
+            exit 0
+        }
         $archive=Join-Path $temp $m.archive.name
         Write-Host 'Downloading verified FILAMENT test pack...'
         Invoke-WebRequest -UseBasicParsing -Uri "$base/filament-test-26.4.zip" -OutFile $archive -Headers $headers -TimeoutSec 300
         $result=Install-Pack $root $archive $m
         Write-Host "FILAMENT: $result"
+        Register-LauncherProfile (Split-Path -Parent $root) $root
         Write-Host "Open Fabric 26.4 FILAMENT in Minecraft Launcher. Game directory: $root"
         Start-OfficialLauncher
     } finally {
