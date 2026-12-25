@@ -1,0 +1,43 @@
+name: IntelliJ development setup
+on:
+  pull_request:
+    paths:
+      - 'gradlew*'
+      - 'gradle/**'
+      - '.run/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/intellij-dev.yml'
+  push:
+    branches: ['voice-kws-real']
+    paths:
+      - 'gradlew*'
+      - 'gradle/**'
+      - '.run/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - '.github/workflows/intellij-dev.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify wrapper and compile the development client
+        run: |
+          .\gradlew.bat --version
+          .\gradlew.bat --no-daemon --stacktrace classes
+      - name: Prepare verified Korean voice assets for runClient
+        run: .\gradlew.bat --no-daemon --stacktrace prepareDevVoiceModel prepareVoiceRuntime
+      - name: Resolve the same runClient task used by IntelliJ
+        run: .\gradlew.bat --no-daemon --stacktrace runClient --dry-run

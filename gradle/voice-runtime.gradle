@@ -66,3 +66,49 @@ tasks.named('jar') {
         rename { 'sherpa-onnx-APACHE-2.0.txt' }
     }
 }
+
+// Loom launches source-set outputs rather than the packaged jar. Supply the
+// same verified Java API and JNI libraries to the development client.
+def devVoiceClasspath = files(directory.map { d -> artifacts.keySet().collect { d.file(it) } }).builtBy(runtime)
+tasks.named('runClient') {
+    dependsOn(runtime)
+    classpath(devVoiceClasspath)
+}
+
+// Launcher installs this archive in production; the development client uses
+// its own run/config folder. Do not touch installed Minecraft profiles.
+def voskName = 'vosk-model-small-ko-0.22.zip'
+def voskSha = 'eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989'
+def devArchive = layout.projectDirectory.file("run/config/sayit/${voskName}")
+def prepareDevVoiceModel = tasks.register('prepareDevVoiceModel') {
+    group = 'fabric'
+    description = 'Prepare verified Korean Vosk model for the independent development client.'
+    inputs.property('sha256', voskSha)
+    outputs.file(devArchive)
+    doLast {
+        def target = devArchive.asFile.toPath()
+        Files.createDirectories(target.parent)
+        def digest = { path ->
+            def md = MessageDigest.getInstance('SHA-256')
+            Files.newInputStream(path).withCloseable { input ->
+                new java.security.DigestInputStream(input, md).transferTo(OutputStream.nullOutputStream())
+            }
+            HexFormat.of().formatHex(md.digest())
+        }
+        if (Files.isRegularFile(target) && digest(target) == voskSha) return
+        def temp = Files.createTempFile(target.parent, 'vosk-', '.part')
+        try {
+            def connection = URI.create("https://alphacephei.com/vosk/models/${voskName}").toURL().openConnection()
+            connection.connectTimeout = 30000
+            connection.readTimeout = 60000
+            connection.inputStream.withCloseable { input ->
+                Files.copy(input, temp, StandardCopyOption.REPLACE_EXISTING)
+            }
+            if (digest(temp) != voskSha) throw new GradleException('Unexpected Korean Vosk model SHA-256')
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temp)
+        }
+    }
+}
+tasks.named('runClient') { dependsOn(prepareDevVoiceModel) }
