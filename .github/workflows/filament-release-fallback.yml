@@ -1,0 +1,97 @@
+name: FILAMENT verified release fallback
+on:
+  workflow_run:
+    workflows: ['FILAMENT test hub 26.4']
+    types: [completed]
+    branches: ['filament-test-hub/26.4']
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: filament-verified-release-fallback
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Require successful isolated build and Windows checks
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" > jobs.json
+          if ! jq -e 'any(.jobs[]; .name == "hub" and .conclusion == "success") and any(.jobs[]; .name == "updater-windows" and .conclusion == "success") and any(.jobs[]; .name == "publish" and .conclusion == "failure")' jobs.json; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/filament-test-hub/26.4" --jq '.object.sha')
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            echo "Superseded hub revision; newer build will publish instead."
+            echo 'skip=true' >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo 'skip=false' >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.skip == 'false'
+        with:
+          name: filament-publish-26.4
+          path: publish
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Validate verified archive and publish via default-branch catalog
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          TAG=$(python3 - <<'PY'
+          import hashlib,json,os,zipfile,re
+          from pathlib import Path
+          p=Path("publish")
+          m=json.loads((p/"filament-manifest.json").read_text())
+          lock={k:m[k] for k in ("schema","minecraft","hubCommit","sources")}
+          fp=hashlib.sha256(json.dumps(lock,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+          assert m["schema"]==1 and m["minecraft"]=="26.4" and m["hubCommit"]==os.environ["HEAD_SHA"]
+          assert m["fingerprint"]==fp and m["tag"]=="filament-hub-26.4-"+fp and m["runId"]==int(os.environ["RUN_ID"])
+          assert set(m["sources"])=={"bh","bd","si"}
+          repos={"bh":"Minecraft_BountyHunter","bd":"Minecraft_BedDefense","si":"Minecraft_Say_it"}
+          for k,v in m["sources"].items():
+              assert v["repo"]=="darkkyoung/"+repos[k] and re.fullmatch(r"[a-f0-9]{40}",v["sha"])
+          z=p/"filament-test-26.4.zip"
+          assert m["archive"]["sha256"]==hashlib.sha256(z.read_bytes()).hexdigest() and m["archive"]["size"]==z.stat().st_size
+          with zipfile.ZipFile(z) as pack:
+              assert len(m["files"])==5
+              for f in m["files"]:
+                  data=pack.read("mods/"+f["name"])
+                  assert f["size"]==len(data) and f["sha256"]==hashlib.sha256(data).hexdigest()
+          with zipfile.ZipFile(p/"filament-hot.zip") as hot:
+              assert json.loads(hot.read("index.json"))["tag"]==m["tag"]
+          with zipfile.ZipFile(p/"FILAMENT-Updater.zip") as updater:
+              assert set(updater.namelist())=={"FILAMENT-Update.cmd","Update-Filament.ps1","README.txt"}
+          print(m["tag"])
+          PY
+          )
+          [[ "$TAG" =~ ^filament-hub-26[.]4-[a-f0-9]{64}$ ]]
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/filament-test-hub/26.4" --jq '.object.sha')" != "$HEAD_SHA" ]]; then
+            echo 'Superseded after validation; skipping stale release.'; exit 0
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release.json; then
+            if [[ "$(jq -r .isDraft release.json)" == false ]]; then echo 'Already published'; exit 0; fi
+          else
+            # GitHub's built-in token cannot tag arbitrary historical workflow
+            # commits. The catalog tag points to main; the immutable verified
+            # hub and component source revisions are recorded in the manifest.
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target main --draft --prerelease --latest=false --title "FILAMENT 2.0 / 26.4 — ${TAG:18:12}" --notes "Verified integration bundle. Catalog tag only; actual hub source commit: $HEAD_SHA. Exact three component revisions and hashes: filament-manifest.json. Standalone releases unchanged."
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" publish/filament-manifest.json publish/filament-test-26.4.zip publish/FILAMENT-Updater.zip publish/filament-hot.zip --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
