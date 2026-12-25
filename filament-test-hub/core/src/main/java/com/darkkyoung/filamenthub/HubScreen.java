@@ -59,7 +59,7 @@ public final class HubScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor g){
         // Keep the live vanilla panorama behind the mode panel, rather than
         // replacing the Minecraft title screen or shipping new world artwork.
-        parent.extractBackground(g);
+        extractPanorama(g);
         g.fill(0,0,width,height,0x60050f16);
         g.fill(x-2,y-2,x+w+2,y+h+2,0x90030b12);
         g.fillGradient(x,y,x+w,y+h,0xf0102632,0xf0091824);

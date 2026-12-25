@@ -25,14 +25,20 @@ public final class HubClient implements ClientModInitializer {
     @Override public void onInitializeClient(){
         ScreenEvents.AFTER_INIT.register((mc,screen,width,height)->{
             if(!(screen instanceof TitleScreen title))return;
-            // The original title widgets, panorama, clicks and captions stay
-            // untouched. Use the free space below the vanilla menu.
-            int w=Math.min(200,width-12),x=(width-w)/2,y=height-36;
+            // Keep all vanilla actions and reserve a final row beneath them.
+            // At minimum GUI height, shift the centered vanilla stack up just
+            // enough to fit it, never placing the mode switch above the menu.
+            int w=Math.min(200,width-12),x=(width-w)/2;
             var buttons=Screens.getWidgets(screen);
-            boolean overlap=false;
+            var menu=new java.util.ArrayList<AbstractWidget>();
             for(AbstractWidget button:buttons)
-                if(x<button.getX()+button.getWidth()&&x+w>button.getX()&&y<button.getY()+button.getHeight()&&y+20>button.getY())overlap=true;
-            if(overlap){w=Math.min(112,width/3);x=6;y=6;}
+                if(button.getX()<x+w&&button.getX()+button.getWidth()>x
+                        &&button.getY()>=height/4+40
+                        &&button.getY()+button.getHeight()<=height-12)menu.add(button);
+            int bottom=menu.stream().mapToInt(b->b.getY()+b.getHeight()).max().orElse(height/2);
+            int shift=Math.max(0,bottom+4+20-(height-14));
+            for(var button:menu)button.setY(button.getY()-shift);
+            int y=bottom-shift+4;
             buttons.add(Button.builder(Component.literal(MENU_LABEL),b->{
                 if(!isIdle(mc))return;
                 resetVanilla(mc);

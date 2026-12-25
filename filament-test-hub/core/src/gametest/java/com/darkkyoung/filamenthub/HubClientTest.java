@@ -215,6 +215,16 @@ public final class HubClientTest implements FabricClientGameTest {
         c.runOnClient(mc->mc.gui.setScreen(new TitleScreen()));
         c.waitForScreen(TitleScreen.class);
         c.waitFor(mc->ModeGate.selected()==null&&mc.getLevelSource()==vanilla.get(),100);
+        c.runOnClient(mc->{
+            var widgets=net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(mc.gui.screen());
+            var switcher=widgets.stream().filter(b->b.getMessage().getString().equals(HubClient.MENU_LABEL)).findFirst().orElseThrow();
+            check(switcher.getX()+switcher.getWidth()/2==mc.gui.screen().width/2,"Mode switch not centered");
+            for(var b:widgets){
+                if(b==switcher||b.getY()>=mc.gui.screen().height-12)continue;
+                if(b.getX()<switcher.getX()+switcher.getWidth()&&b.getX()+b.getWidth()>switcher.getX())
+                    check(b.getY()+b.getHeight()<=switcher.getY(),"Mode switch is not below vanilla menu");
+            }
+        });
         c.takeScreenshot("filament-vanilla-main-menu");
         try(var world=c.worldBuilder().create()){
             world.getConnection().waitForChunksRender();c.waitTicks(15);

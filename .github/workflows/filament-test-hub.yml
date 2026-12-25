@@ -6,7 +6,6 @@ on:
       - 'filament-test-hub/**'
       - '.github/workflows/filament-test-hub.yml'
   workflow_dispatch:
-  workflow_call:
 concurrency:
   group: filament-hub-26.4-auto
   cancel-in-progress: false
@@ -25,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: filament-test-hub/26.4
+          ref: ${{ github.sha }}
           persist-credentials: false
       - id: hubref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
