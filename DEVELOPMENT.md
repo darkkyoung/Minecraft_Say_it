@@ -1,5 +1,7 @@
 # Say It! 개발 및 검증
 
+IntelliJ에서 소스를 바로 플레이하려면 [독립 개발 환경](INTELLIJ_DEV.md)을 참고하세요.
+
 ## 빌드
 
 개발 기준은 `gradle.properties`와 `build.gradle`입니다. JDK 25, Gradle 9.8.0, Python 3.11 이상 및 .NET 10 SDK를 사용합니다.
