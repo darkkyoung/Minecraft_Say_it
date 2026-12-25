@@ -1,0 +1,23 @@
+name: FILAMENT Test Hub automatic refresh (26.4)
+on:
+  push:
+    branches: [main, voice-kws-real]
+    paths-ignore: ['.github/workflows/filament-auto.yml']
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Run on the actual hub ref, not in the source branch's reusable
+      # workflow context. This allows the hub's own token to publish its
+      # verified release tag, and keeps auto/interactive builds serialized.
+      - name: Dispatch isolated hub build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run filament-test-hub.yml --repo "$GITHUB_REPOSITORY" --ref filament-test-hub/26.4

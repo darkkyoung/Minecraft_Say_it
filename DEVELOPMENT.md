@@ -1,5 +1,7 @@
 # Say It! 개발 및 검증
 
+IntelliJ에서 소스를 바로 플레이하려면 [독립 개발 환경](INTELLIJ_DEV.md)을 참고하세요.
+
 ## 빌드
 
 개발 기준은 `gradle.properties`와 `build.gradle`입니다. JDK 25, Gradle 9.8.0, Python 3.11 이상 및 .NET 10 SDK를 사용합니다.
@@ -88,3 +90,15 @@ Vosk 확정 결과로 기존 블록을 찾았으면 그대로 사용한다. 일�
 ## 0.5.6
 
 Hybrid를 지원 플랫폼의 기본값으로 설정한다. config/sayit/voice-model.txt에 명시적인 모델 선택을 저장하며 미지원 플랫폼은 Vosk로 제한한다. 보조 모델이 로드되지 않으면 기존 인식 경로를 유지한다. 흙/흑 보조 인식과 Vosk 매칭 규칙에는 변경이 없다.
+
+## 0.6.8-voice-lab.2 — experimental isolated syllable replay
+
+No production release. `/sayit mic shortlab` is a TEST-only mode: a second deliberately narrow Vosk decoder shares the existing acoustic Model, with no SenseVoice load and no extra acoustic model. On an already finalized short clip it displays the normal result / narrow candidate, uncalibrated Vosk word confidence, and additional replay wall time. The runtime confidence threshold 0.80 is diagnostic only; narrow grammars can hallucinate targets, especially since the Korean Vosk vocabulary lacks `[unk]`. The short endpoint is active in this mode only. The TEST entry point has no deletion callback and LIVE logic stays unchanged. No recordings or speech transcripts are persisted by the new path.
+
+Research evidence: the Zeroth-Korean corpus contains only 8 exact standalone 돌 tokens, 10 물, 131 문, 12 눈, 10 철 and zero 흙/금/잎 across its 115 speakers. This is not adequate for a standalone eight-class model. A separate two-recording public dictionary smoke test (HappyMidnight, CC BY-SA 4.0; inference only) found that the 9.3MB pretrained Zipformer tiny did not detect 물 or 눈 at any of five thresholds, whereas a Vosk narrow-grammar proxy recognized both. Six negative recordings failed to download (HTTP 429), so no false-positive rate can be concluded. The live shortlab grammar is a diagnostic candidate, not a verified improvement. See PR #23 and the action runs for further research.
+
+### 0.6.8-voice-lab.3 — guarded short syllables in actual play
+- LIVE microphone sessions initialize the same-model short decoder automatically, not only `/sayit mic shortlab`. No new weights, model download, or parallel recognition thread. Decode a bounded 50–640 ms voiced clip only when the broad decoder found a standalone target or a narrowly defined recovery opportunity.
+- Eight targets: 돌, 문, 물, 눈, 흙, 철, 금, 잎. If a valid primary target conflicts with a strong narrow target, abstain rather than redirect. A blank broad final requires corroborating partial text plus a finalized narrow target; an exact known near-neighbor with no primary match requires the higher heuristic score (0.98). Ordinary compounds and other accepted keywords keep the existing path. Native errors fall back to the existing recognizer.
+- A short target partial can advance the sensitive endpoint from 360 ms to 200 ms of quiet; the ordinary path and other words retain their original timing. This is a configured endpoint change, not a measured end-to-end latency improvement.
+- Scores are uncalibrated; the recognizers share an acoustic model and the Korean lexicon lacks a usable unknown token. Speech from an actual player's microphone, false-positive rates, latency and FPS still need validation. The artifacts are preview JARs for real play with normal destructive semantics, not launcher production releases. Use a disposable world.

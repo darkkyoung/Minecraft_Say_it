@@ -1,5 +1,7 @@
 # Say It!
 
+
+**[IntelliJ IDEA 개발 환경 · Git Pull 후 바로 실행](INTELLIJ_DEV.md)**
 **문장 속 블록 이름을 말하면 플레이어 주변에서 해당 블록이 사라집니다. 기본 대상은 블록과 소지품이며, 블록 삭제 범위는 16 × 16 × 16칸 정육면체입니다.**
 
 [**SayIt-Setup.exe 다운로드**](https://github.com/darkkyoung/Minecraft_Say_it/releases) · [26.4 시험 결과](VALIDATION.md)
