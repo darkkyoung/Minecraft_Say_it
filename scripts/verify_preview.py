@@ -37,6 +37,9 @@ def main():
     )
     assert props["minecraft_version"] == mc
     expected = props["version"] + "+" + mc
+    # The schema lock is only for the old .3 -> .5 HotSwap transition.
+    # FILAMENT 2.0 does not require future standalone previews to freeze their types.
+    legacy_hot = props["version"] == "0.6.8-voice-lab.5"
     valid = []
     for jar in sorted(Path("build/libs").glob("*.jar")):
         with zipfile.ZipFile(jar) as archive:
@@ -52,11 +55,12 @@ def main():
                     and "com/darkkyoung/sayit/ShortLabDecision.class" in archive.namelist()
                     and "com/darkkyoung/sayit/LiveShortDecision.class" in archive.namelist()
                     and "com/darkkyoung/sayit/Microphone.class" in archive.namelist()
-                    and "com/darkkyoung/sayit/Microphone$1.class" in archive.namelist()):
+                    and (not legacy_hot or "com/darkkyoung/sayit/Microphone$1.class" in archive.namelist())):
                 valid.append(jar)
     if len(valid) != 1:
         raise RuntimeError(f"Expected one exact preview JAR for {expected}; found {valid}")
-    verify_hot_compat(valid[0])
+    if legacy_hot:
+        verify_hot_compat(valid[0])
     dst = Path("build/preview") / f"sayit-{mc}.jar"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(valid[0], dst)
