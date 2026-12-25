@@ -1,0 +1,12 @@
+name: FILAMENT test hub 26.4
+# Registration on the default branch is required by workflow_dispatch.
+# The real build and release definition lives on filament-test-hub/26.4.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  notice:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Choose the filament-test-hub/26.4 ref or run FILAMENT Test Hub automatic refresh.'
