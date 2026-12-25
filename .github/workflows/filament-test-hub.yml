@@ -77,7 +77,7 @@ jobs:
         if: steps.resolve.outputs.skip != 'true'
         run: |
           set -eux
-          core="$PWD/filament-test-hub/core/build/libs/filamenthub-0.1.0+26.4.jar"
+          core="$PWD/filament-test-hub/core/build/libs/filamenthub-2.0.0+26.4.jar"
           test -f "$core"
           python3 filament-test-hub/scripts/stage.py --sources hub-sources --core "$core" --lock filament-test-hub/sources.json
           for mode in bh bd si; do
@@ -101,6 +101,15 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers xvfb
+      - name: Install pinned enhanced Java 25 for integration tests
+        if: steps.resolve.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --max-time 300 https://cache-redirector.jetbrains.com/intellij-jbr/jbrsdk-25.0.5.1-linux-x64-b635.117.tar.gz -o /tmp/filament-jbr.tar.gz
+          echo 'fa55f740a8d15d25bcb6953cc4bab75803f9ddc22436981232b074ef54277f1e9619635328a62595e467cbf1ee00b95d23f93cf49f6ffb1b00c68f99a16ac14a  /tmp/filament-jbr.tar.gz' | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/filament-jbr"
+          tar -xzf /tmp/filament-jbr.tar.gz -C "$RUNNER_TEMP/filament-jbr" --strip-components=1
+          "$RUNNER_TEMP/filament-jbr/bin/java" -XX:+AllowEnhancedClassRedefinition -version
       - name: Switch four times in a real Minecraft client
         if: steps.resolve.outputs.skip != 'true'
         timeout-minutes: 12
@@ -112,7 +121,11 @@ jobs:
           set -eo pipefail
           cd filament-test-hub/core
           gradle downloadAssets --no-daemon
-          xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon --stacktrace | tee client.log
+          export JAVA_HOME="$RUNNER_TEMP/filament-jbr"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon --stacktrace -PfilamentJbr=true | tee client.log
+          grep -F 'FILAMENT v2 same JVM added class, field, method, resource and rollback passed' client.log
+          grep -F 'FILAMENT vanilla title, storage and world passed' client.log
           grep -F 'FILAMENT switch BOUNTY -> BED -> SAY -> BOUNTY passed' client.log
           grep -F 'FILAMENT fresh profile Vosk model bootstrap and live short decoder passed' client.log
       - name: Upload verified test pack
@@ -201,7 +214,7 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release.json; then
             test "$(jq -r .isDraft release.json)" = true
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$HUB_SHA" --draft --prerelease --latest=false --title "FILAMENT Test Hub 26.4 — ${TAG:18:12}" --notes "Verified BountyHunter, BedDefense and Say It integration test pack. Standalone builds are unchanged. Download FILAMENT-Updater.zip to update the isolated test profile."
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$HUB_SHA" --draft --prerelease --latest=false --title "FILAMENT 2.0 / 26.4 — ${TAG:18:12}" --notes "Verified BountyHunter, BedDefense and Say It integration test pack. Standalone builds are unchanged. Download FILAMENT-Updater.zip to update the isolated test profile."
           fi
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" publish/filament-manifest.json publish/filament-test-26.4.zip publish/FILAMENT-Updater.zip publish/filament-hot.zip --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

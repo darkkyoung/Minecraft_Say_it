@@ -1,4 +1,4 @@
-# FILAMENT Test Hub (26.4) — 0.1.0
+# FILAMENT 2.0 — Minecraft 26.4
 
 This is a standalone **integration test profile**; the ordinary three mod repositories,
 release branches, launcher installers and original JARs are not modified. The scheduled dispatch workflow is stored on Say It’s default branch solely to satisfy GitHub Actions scheduling; test releases use a separate tag and asset namespace.
@@ -20,37 +20,60 @@ JARs require the matching Hub and must not replace the normal standalone builds.
    Alternatively extract `filament-test-26.4.zip` manually into that test directory and
    create a matching Fabric 26.4 installation with that game directory.
    Do not install ordinary standalone JARs in the test directory.
-3. Start this profile. Select the mode from the FILAMENT title menu, then create/open
-   that mode's own test world. Returning to title saves/closes the old world; click
-   a different mode. There is no process restart. The updater now installs the pinned Korean Vosk model once into this profile
-   before starting Minecraft. Older updater clients can also obtain the model
-   on the first Say It microphone initialization. Subsequent starts use the
-   local extracted model. The optional Hybrid model is opt-in for a new
-   FILAMENT profile; live short-syllable recognition remains enabled.
-4. Leave the current world before choosing another mode. Do not use original saves
-   in the test profile. All saves are under `filament-worlds/<mode>/saves`, with
-   independent vanilla storage sources. Regular `saves` is not imported.
-5. The hub displays the loaded component versions. Each time the hub returns from
-   a world (and on first opening), a bounded asynchronous request looks for a
-   newer verified FILAMENT release. An offline/rate-limited check never disables
-   gameplay. Run the latest CMD once with Minecraft and the official launcher
-   closed. It extracts filament-agent.jar from the verified core and adds
-   -javaagent:filament-agent.jar only to the FILAMENT installation. A manual
-   installation without this option can still play, but cannot apply patches.
-   Return to the hub after closing the world and select Hot Reload. Only the
-   small filament-hot.zip is downloaded and verified against the GitHub asset
-   digest. Method changes are applied together via JVM class redefinition.
-   An accepted patch is cached per base build and restored on the next hub visit
-   after launch. Remove .filament-hot with the game closed to reset the cache.
-   Unsupported changes keep the running game open. For a changed hub, resources,
-   mixins, dependencies or class structure, run the latest updater manually after
-   quitting. Existing static state and initialization callbacks are not rerun.
-   Only use this profile for trusted development builds.
+3. The latest updater also downloads the pinned JetBrains Runtime 25
+   (Windows x64, SHA-512 verified) into the isolated game directory and
+   configures only the FILAMENT profile with `-XX:+AllowEnhancedClassRedefinition`
+   and the existing verification agent. This is a one-time migration from 1.x.
+   Do not use an old saved updater script for this migration.
+4. Start the profile. The normal Minecraft title screen, panorama, menus and
+   buttons remain intact. **FILAMENT 2.0 · 모드 선택** opens the three test modes
+   and the in-game update panel. Each mode has its own save root under
+   `filament-worlds/<mode>/saves`. Returning to the title restores the normal
+   profile save source; it never imports or moves other installations' worlds.
+5. When the title returns from a world, an async GitHub check discovers the
+   latest verified pack. Open FILAMENT and select the update button. The game
+   stays open while the verified code/resource snapshot is downloaded.
+   If offline or a patch is rejected, the existing pack remains available.
+6. Vosk setup is still provisioned once in the private Say It config.
+   Hybrid is opt-in. Existing configurations, saves and standalone builds remain separate.
 
-Singleplayer local test only. Registry objects and assets remain loaded for all three
-mods; active gameplay hooks, startup UI, HUD and shared keys are selected per mode.
-This is not a production release or a guarantee of compatibility with other mods,
-dedicated servers, multiplayer servers, live microphone hardware, or all gameplay.
+## Live updates: what can change without closing Minecraft
+- Current Fabric mod IDs, mixins, event registrations, native libraries and
+  startup metadata remain in the installed layer. New gameplay classes are
+  linked through the existing Fabric target classloader; changed existing
+  classes are redefined together. Enhanced Java supports many additions to
+  class methods/fields, including a new helper class used by a changed method.
+- Texture, resource-pack model, language and related assets in the three mod
+  namespaces are stored as a separate, verified overlay. Minecraft reloads it
+  using its own resource system. Removing an installed asset masks the old
+  resource. The overlay is private to FILAMENT, not a user's ordinary pack.
+- The active version changes only after resource reload and code application
+  succeed. A resource failure prevents code application; a code failure
+  restores the previous resource selection. The prior versions remain cached.
+  Cache restores on the first FILAMENT panel visit after launch.
+- This is enhanced JVM redefinition plus classpath extension, **not arbitrary
+  unloading of Fabric mods**. Existing static initializers cannot be safely
+  rerun, registered callbacks cannot be arbitrarily recreated, and the JVM
+  may reject some hierarchy, nest, record, superclass or lambda changes.
+  Objects created before a structural update retain their old state; added
+  fields use their JVM defaults unless gameplay initializes them. Updates
+  are therefore only permitted at the idle test hub, after saving/exiting a
+  world. Changes to the fixed layer, startup registration/initialization,
+  non-resource-pack data or third-party libraries require the full updater.
+  Removed classes may remain defined until the JVM exits.
+- A new entity/registry ID, mixin, networking registration or native runtime
+  change still requires a full install and restart. Newly added event hooks
+  may need the integration adapter reviewed before a pack can be published.
+  A regular JDK can play and apply supported method-body updates but cannot
+  promise structural changes. Use the new FILAMENT updater for enhanced Java.
+- No code from arbitrary repositories is loaded: patch digests, strict
+  namespaces, entry lists and expanded sizes are verified. Keep this profile
+  for trusted local development only.
+
+Singleplayer local test profile. Vanilla title features are preserved; the
+three mod registries are still present in this process. Compatibility with
+unmodded multiplayer servers is not guaranteed. No standalone saves or
+profiles are touched.
 ## Automatic integration
 Say It main and voice-kws-real pushes request the integration workflow immediately.
 BountyHunter main and BedDefense mc/26.4 pushes have separate

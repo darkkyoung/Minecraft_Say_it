@@ -46,55 +46,111 @@ public final class HubClientTest implements FabricClientGameTest {
             }
         } catch(Exception e) { throw new AssertionError("Say It audio engine failed in an empty FILAMENT profile",e); }
     }
-    private static void verifyReload(){
+    private static void applyFixture(ClientGameTestContext c, HotReload.Patch patch){
+        var result=new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+        c.runOnClient(mc->result.set(HotReload.applyWithAssets(mc,patch)));
+        c.waitFor(mc->result.get()!=null&&result.get().isDone(),1800);
+        result.get().join();
+    }
+    private static void verifyReload(ClientGameTestContext c){
         try{
             var file=Path.of(System.getProperty("filament.fixture"));
-            var bytes=java.nio.file.Files.readAllBytes(file);
-            String sha=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
-            check(HotReload.ready(),"Agent not loaded");
+            String sha=HotReload.hash(java.nio.file.Files.readAllBytes(file));
+            check(HotReload.ready()&&HotReload.enhanced(),"Enhanced agent not loaded");
             var base=HotReload.base();
             check(HotReload.read(file,base.tag(),sha).code().isEmpty(),"Baseline differs");
             try { HotReload.read(file,base.tag(),"0".repeat(64)); throw new AssertionError("Bad digest accepted"); }
             catch(java.io.IOException expected){}
-            String name="com.darkkyoung.sayit.Microphone";
+            String name="com.darkkyoung.sayit.HubReloadProbe";
             var cls=Class.forName(name);
-            var ctor=cls.getDeclaredConstructor();ctor.setAccessible(true);
-            Object mic=ctor.newInstance();
-            var label=cls.getDeclaredMethod("listeningLabel");label.setAccessible(true);
-            String before=(String)label.invoke(mic);
-            var changed=java.nio.file.Files.createTempFile("filament-test-", ".zip");
+            var instance=cls.getConstructor().newInstance();
+            check(cls.getMethod("value").invoke(instance).equals("installed"),"Bad initial probe");
+            var dir=java.nio.file.Files.createTempDirectory("filament-v2-fixture");
+            var source=dir.resolve("HubReloadProbe.java");
+            java.nio.file.Files.writeString(source,"""
+                package com.darkkyoung.sayit;
+                public final class HubReloadProbe {
+                    public int extra;
+                    public String value(){return HubReloadProbeNew.message();}
+                    public int added(){return extra+42;}
+                }
+                final class HubReloadProbeNew {
+                    static String message(){return "hot-structure";}
+                }
+                """);
+            var compiler=javax.tools.ToolProvider.getSystemJavaCompiler();
+            check(compiler!=null&&compiler.run(null,null,null,"-d",dir.toString(),source.toString())==0,"Could not compile fixture");
+            var changed=dir.resolve("fixture.zip");
+            String added="com/darkkyoung/sayit/HubReloadProbeNew.class";
+            String replaced="com/darkkyoung/sayit/HubReloadProbe.class";
+            String asset="assets/sayit/filament/live_test.txt";
+            String texture="assets/beddefense/textures/entity/crawler.png";
+            check(base.assets().containsKey(texture),"Expected Bed Defense texture");
+            var image=new java.awt.image.BufferedImage(64,64,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            for(int y=0;y<64;y++)for(int x=0;x<64;x++)image.setRGB(x,y,0xff03a5ac);
+            var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",png);
+            byte[] textureBytes=png.toByteArray();
+            byte[] data="live asset verified".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var classes=new java.util.TreeMap<>(base.classes());
+            var assets=new java.util.TreeMap<>(base.assets());
+            classes.put(added,HotReload.hash(java.nio.file.Files.readAllBytes(dir.resolve(added))));
+            classes.put(replaced,HotReload.hash(java.nio.file.Files.readAllBytes(dir.resolve(replaced))));
+            assets.put(asset,HotReload.hash(data));
+            assets.put(texture,HotReload.hash(textureBytes));
+            var index=new HotReload.Index(2,HubUpdates.PREFIX+"f".repeat(64),base.versions(),classes,assets,base.startup(),base.fixed());
             try(var input=new java.util.zip.ZipFile(file.toFile());
                 var output=new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(changed))){
-                var index=base;
                 for(var entry:java.util.Collections.list(input.entries())){
                     String key=entry.getName();
-                    if(key.equals("index.json"))continue;
-                    var code=input.getInputStream(entry).readAllBytes();
-                    if(key.equals(name.replace('.','/')+".class")){
-                        byte[] from=before.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                        byte[] to="패치 중".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                        check(from.length==to.length,"Fixture label size changed");
-                        int offset=java.nio.ByteBuffer.wrap(code).position();
-                        for(;offset<=code.length-from.length;offset++)if(java.util.Arrays.equals(code,offset,offset+from.length,from,0,from.length))break;
-                        System.arraycopy(to,0,code,offset,to.length);
-                        index.classes().put(key,java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(code)));
-                    }
-                    output.putNextEntry(new java.util.zip.ZipEntry(key));output.write(code);output.closeEntry();
+                    if(key.equals("index.json")||key.equals(replaced)||key.equals(texture))continue;
+                    output.putNextEntry(new java.util.zip.ZipEntry(key));
+                    try(var in=input.getInputStream(entry)){in.transferTo(output);}
+                    output.closeEntry();
                 }
+                for(var key:java.util.List.of(added,replaced)){
+                    output.putNextEntry(new java.util.zip.ZipEntry(key));
+                    output.write(java.nio.file.Files.readAllBytes(dir.resolve(key)));output.closeEntry();
+                }
+                output.putNextEntry(new java.util.zip.ZipEntry(asset));output.write(data);output.closeEntry();
+                output.putNextEntry(new java.util.zip.ZipEntry(texture));output.write(textureBytes);output.closeEntry();
                 output.putNextEntry(new java.util.zip.ZipEntry("index.json"));
                 output.write(new com.google.gson.Gson().toJson(index).getBytes(java.nio.charset.StandardCharsets.UTF_8));output.closeEntry();
             }
-            var hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(changed)));
-            HotReload.apply(HotReload.read(changed,base.tag(),hash));
-            check(label.invoke(mic).equals("패치 중"),"Existing object still using stale code");
-            HotReload.apply(HotReload.read(file,base.tag(),sha));
-            check(label.invoke(mic).equals(before),"Rollback failed");
-            java.nio.file.Files.delete(changed);
-            System.out.println("FILAMENT same JVM Say It hot reload and rollback passed");
-        }catch(Exception e){throw new AssertionError("Hot reload failed",e);}
+            String hash=HotReload.hash(java.nio.file.Files.readAllBytes(changed));
+            c.waitFor(HubClient::isIdle,400);
+            c.runOnClient(mc->mc.gui.setScreen(new TitleScreen()));
+            c.waitForScreen(TitleScreen.class);
+            c.clickScreenButton(HubClient.MENU_LABEL);c.waitForScreen(HubScreen.class);
+            applyFixture(c,HotReload.read(changed,index.tag(),hash));
+            check(cls.getMethod("value").invoke(instance).equals("hot-structure"),"Added class not linked");
+            check((int)cls.getMethod("added").invoke(instance)==42,"New field or method missing");
+            cls.getField("extra").setInt(instance,7);
+            check((int)cls.getMethod("added").invoke(instance)==49,"New field not usable");
+            c.runOnClient(mc->{
+                try{
+                    var id=net.minecraft.resources.Identifier.fromNamespaceAndPath("sayit","filament/live_test.txt");
+                    try(var in=mc.getResourceManager().getResource(id).orElseThrow().open()){
+                        check(java.util.Arrays.equals(in.readAllBytes(),data),"Live resource did not replace");
+                    }
+                    var tid=net.minecraft.resources.Identifier.fromNamespaceAndPath("beddefense","textures/entity/crawler.png");
+                    try(var in=mc.getResourceManager().getResource(tid).orElseThrow().open()){
+                        check(java.util.Arrays.equals(in.readAllBytes(),textureBytes),"Existing entity texture was not replaced");
+                    }
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            applyFixture(c,HotReload.read(file,base.tag(),sha));
+            check(cls.getMethod("value").invoke(instance).equals("installed"),"Code rollback failed");
+            c.runOnClient(mc->{
+                check(mc.getResourceManager().getResource(net.minecraft.resources.Identifier.fromNamespaceAndPath("sayit","filament/live_test.txt")).isEmpty(),"Asset rollback failed");
+                try(var in=mc.getResourceManager().getResource(net.minecraft.resources.Identifier.fromNamespaceAndPath("beddefense","textures/entity/crawler.png")).orElseThrow().open()){
+                    check(HotReload.hash(in.readAllBytes()).equals(base.assets().get(texture)),"Texture rollback failed");
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+            System.out.println("FILAMENT v2 same JVM added class, field, method, resource and rollback passed");
+        }catch(Exception e){throw new AssertionError("Hot reload v2 failed",e);}
     }
     @Override public void runTest(ClientGameTestContext c){
-        verifyReload();
+        verifyReload(c);
         verifyVoiceBootstrap();
         check(HubUpdates.installedTag().matches("filament-hub-26.4-[0-9a-f]{64}"),"Missing immutable hub fingerprint");
         var rows=new com.google.gson.JsonArray();
@@ -119,10 +175,14 @@ public final class HubClientTest implements FabricClientGameTest {
         }
         System.out.println("FILAMENT release identity, filtering and mode versions passed");
         var folders=new HashSet<Path>();
+        var vanilla=new java.util.concurrent.atomic.AtomicReference<net.minecraft.world.level.storage.LevelStorageSource>();
+        c.runOnClient(mc->vanilla.set(mc.getLevelSource()));
         int visit=0;
         for(var mode:new ModeGate.Mode[]{ModeGate.Mode.BOUNTY,ModeGate.Mode.BED,ModeGate.Mode.SAY,ModeGate.Mode.BOUNTY}){
             c.waitFor(HubClient::isIdle,400);
             c.runOnClient(mc->mc.gui.setScreen(new TitleScreen()));
+            c.waitForScreen(TitleScreen.class);
+            c.clickScreenButton(HubClient.MENU_LABEL);
             c.waitForScreen(HubScreen.class);
             check(ModeGate.selected()==null,"Hub did not clear previous active mode");
             visit++;
@@ -151,6 +211,20 @@ public final class HubClientTest implements FabricClientGameTest {
             }
         }
         check(folders.size()==3,"Mode save roots are not isolated");
+        c.waitFor(HubClient::isIdle,400);
+        c.runOnClient(mc->mc.gui.setScreen(new TitleScreen()));
+        c.waitForScreen(TitleScreen.class);
+        c.waitFor(mc->ModeGate.selected()==null&&mc.getLevelSource()==vanilla.get(),100);
+        c.takeScreenshot("filament-vanilla-main-menu");
+        try(var world=c.worldBuilder().create()){
+            world.getConnection().waitForChunksRender();c.waitTicks(15);
+            c.runOnClient(mc->{
+                check(ModeGate.selected()==null,"Vanilla mode activated a challenge");
+                check(!available(mc.player.connection,"bountyhunter")&&!available(mc.player.connection,"beddefense"),"Mode command leaked into vanilla");
+                check(mc.gui.screen()==null||!java.util.Set.of("LobbyScreen","BedDefenseScreen","ChallengeScreen").contains(mc.gui.screen().getClass().getSimpleName()),"Challenge popup in vanilla");
+            });
+        }
+        System.out.println("FILAMENT vanilla title, storage and world passed");
         System.out.println("FILAMENT switch BOUNTY -> BED -> SAY -> BOUNTY passed");
     }
 }

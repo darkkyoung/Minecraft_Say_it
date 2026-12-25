@@ -1,4 +1,4 @@
-FILAMENT Test Hub 26.4 updater
+FILAMENT 2.0 / 26.4 updater
 1. Extract both files into a convenient folder, outside Minecraft.
 2. Fully close Minecraft, Minecraft Launcher (including its window), and other Java processes.
 3. Double-click FILAMENT-Update.cmd before starting the testing profile.
@@ -10,8 +10,8 @@ The updater downloads and verifies the Korean Vosk model once into the isolated 
 It selects only verified FILAMENT pre-releases, checks SHA-256 and stages before swap;
 previous packs are retained in .filament-backup-* folders in the test directory.
 No continuous background process or global PowerShell policy changes.
-Close Minecraft before another update; switching between modes still needs no restart.
+For this one-time 2.0 upgrade, use this new updater with both Minecraft and its launcher closed.
 
-The updater installs a Java agent in the FILAMENT game directory and enables it only for that profile.
-Select Hot Reload after leaving a world to apply compatible code changes without closing Minecraft.
+The updater installs the verified enhanced Java 25 runtime and agent in the FILAMENT game directory and enables them only for that profile.
+The normal Minecraft title screen now has a FILAMENT mode button. Open it after leaving a world to apply compatible structural code changes and resource updates without closing Minecraft.
 For incompatible updates, finish your current session and run the CMD again after closing Minecraft and the launcher.

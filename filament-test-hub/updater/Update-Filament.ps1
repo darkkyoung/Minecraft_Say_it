@@ -216,14 +216,18 @@ public static class FilamentProfileJson {
         try {return String.Equals(Path.GetFullPath(a).TrimEnd('\\','/'),Path.GetFullPath(b).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase);}
         catch {return false;}
     }
-    static bool EnableAgent(Dictionary<string,object> profile) {
+    static bool EnableAgent(Dictionary<string,object> profile,string java) {
         string args=Value(profile,"javaArgs") ?? "";
         const string flag="-javaagent:filament-agent.jar";
-        if((" "+args+" ").Contains(" "+flag+" ")) return false;
-        profile["javaArgs"]=(args+" "+flag).Trim();
-        return true;
+        const string enhanced="-XX:+AllowEnhancedClassRedefinition";
+        bool changed=false;
+        if(!(" "+args+" ").Contains(" "+flag+" ")) {args=(args+" "+flag).Trim();changed=true;}
+        if(!(" "+args+" ").Contains(" "+enhanced+" ")) {args=(args+" "+enhanced).Trim();changed=true;}
+        if(Value(profile,"javaDir")!=java) {profile["javaDir"]=java;changed=true;}
+        if(changed) profile["javaArgs"]=args;
+        return changed;
     }
-    public static string Prepare(string original,string directory,string version,string id,string name) {
+    public static string Prepare(string original,string directory,string version,string id,string name,string java) {
         var doc=Parse(original);
         var profiles=Profiles(doc);
         object entry;
@@ -231,7 +235,7 @@ public static class FilamentProfileJson {
             var existing=entry as Dictionary<string,object>;
             if(existing==null || !SameDir(Value(existing,"gameDir"),directory))
                 throw new InvalidDataException("FILAMENT profile ID is already in use for another directory.");
-            if(!EnableAgent(existing) && Value(existing,"lastVersionId")==version && Value(existing,"type")=="custom" && !String.IsNullOrWhiteSpace(Value(existing,"name"))) return null;
+            if(!EnableAgent(existing,java) && Value(existing,"lastVersionId")==version && Value(existing,"type")=="custom" && !String.IsNullOrWhiteSpace(Value(existing,"name"))) return null;
             existing["lastVersionId"]=version;
             existing["type"]="custom";
             if(String.IsNullOrWhiteSpace(Value(existing,"name"))) existing["name"]=name;
@@ -240,13 +244,13 @@ public static class FilamentProfileJson {
             foreach(var pair in profiles) {
                 var p=pair.Value as Dictionary<string,object>;
                 if(p==null || !String.Equals(Value(p,"name"),name,StringComparison.OrdinalIgnoreCase)) continue;
-                if(SameDir(Value(p,"gameDir"),directory) && Value(p,"lastVersionId")==version) {manual=true; changed |= EnableAgent(p);}
+                if(SameDir(Value(p,"gameDir"),directory) && Value(p,"lastVersionId")==version) {manual=true; changed |= EnableAgent(p,java);}
                 else throw new InvalidDataException("An existing '"+name+"' profile points elsewhere. Rename it manually and retry.");
             }
             if(manual) return changed ? Serializer().Serialize(doc) : null;
             profiles[id]=new Dictionary<string,object> {
                 {"name",name},{"type","custom"},{"gameDir",directory},{"lastVersionId",version},
-                {"javaArgs","-javaagent:filament-agent.jar"},{"icon","Grass"},{"created",DateTime.UtcNow.ToString("o")},{"lastUsed",DateTime.UtcNow.ToString("o")}
+                {"javaArgs","-javaagent:filament-agent.jar -XX:+AllowEnhancedClassRedefinition"},{"javaDir",java},{"icon","Grass"},{"created",DateTime.UtcNow.ToString("o")},{"lastUsed",DateTime.UtcNow.ToString("o")}
             };
         }
         return Serializer().Serialize(doc);
@@ -284,6 +288,47 @@ function Install-FilamentAgent($root,$manifest) {
         if (Test-Path -LiteralPath $temp) {Remove-Item -LiteralPath $temp -Force}
     }
 }
+$JbrArchive = 'jbr-25.0.5.1-windows-x64-b635.117.zip'
+$JbrSha = '8a655a7e9e2bf4c9f36321256582e44282c699ddd3ae66cb0f113ceec70eeba912a9e1b6433796837e11ac97de32f27ab567e1badbe54ee60266eb902a4cce4d'
+function Get-JbrJava($root) {
+    Join-Path (Join-Path $root 'runtime/jbr-25.0.5.1-b635.117') 'bin/javaw.exe'
+}
+function Install-Jbr($root) {
+    $runtime=Join-Path $root 'runtime'
+    $target=Join-Path $runtime 'jbr-25.0.5.1-b635.117'
+    $java=Get-JbrJava $root
+    foreach ($p in @($root,$runtime,$target,$java)) {Assert-Plain $p}
+    $marker=Join-Path $target '.filament-verified'
+    Assert-Plain $marker
+    if ((Test-Path -LiteralPath $java -PathType Leaf) -and (Test-Path -LiteralPath $marker -PathType Leaf) -and ([IO.File]::ReadAllText($marker).Trim() -ceq $JbrSha)) {return}
+    if (Test-Path -LiteralPath $target) {throw 'Incomplete FILAMENT Java runtime; rename the runtime folder and retry.'}
+    New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+    $temp=Join-Path $runtime ('.jbr-stage-'+[Guid]::NewGuid().ToString('N'))
+    $archive=$temp+'.zip'
+    try {
+        Write-Host 'Installing FILAMENT enhanced Java 25 runtime (one-time download)...'
+        Invoke-WebRequest -UseBasicParsing -Uri "https://cache-redirector.jetbrains.com/intellij-jbr/$JbrArchive" -OutFile $archive -TimeoutSec 600
+        if ((Get-Item -LiteralPath $archive).Length -gt 536870912 -or (Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash.ToLowerInvariant() -cne $JbrSha) {throw 'Java runtime checksum mismatch'}
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive,$temp)
+        $dirs=@(Get-ChildItem -LiteralPath $temp -Directory)
+        if ($dirs.Count -ne 1) {throw 'Invalid Java runtime archive'}
+        $home=$dirs[0].FullName
+        $executable=Join-Path $home 'bin/java.exe'
+        if (!(Test-Path -LiteralPath (Join-Path $home 'bin/javaw.exe') -PathType Leaf)) {throw 'Java runtime executable missing'}
+        $oldPreference=$ErrorActionPreference
+        try {
+            $ErrorActionPreference='Continue'
+            $output=(& $executable '-XX:+AllowEnhancedClassRedefinition' '-version' 2>&1 | Out-String)
+            if ($LASTEXITCODE -ne 0 -or $output -notmatch 'JBR-25') {throw 'Enhanced Java runtime probe failed'}
+        } finally {$ErrorActionPreference=$oldPreference}
+        [IO.File]::WriteAllText((Join-Path $home '.filament-verified'),$JbrSha)
+        Move-Item -LiteralPath $home -Destination $target
+        Write-Host 'Enhanced Java runtime verified.'
+    } finally {
+        if (Test-Path -LiteralPath $temp) {Remove-Item -LiteralPath $temp -Recurse -Force}
+        if (Test-Path -LiteralPath $archive) {Remove-Item -LiteralPath $archive -Force}
+    }
+}
 function Register-LauncherProfile($minecraft,$root) {
     Assert-LauncherClosed
     Assert-Plain $minecraft
@@ -313,7 +358,7 @@ function Register-LauncherProfile($minecraft,$root) {
     $plans=@()
     foreach ($path in $paths) {
         $before=Hash $path
-        $content=[FilamentProfileJson]::Prepare([IO.File]::ReadAllText($path),$root,$FabricVersion,$LauncherProfileKey,$LauncherProfileName)
+        $content=[FilamentProfileJson]::Prepare([IO.File]::ReadAllText($path),$root,$FabricVersion,$LauncherProfileKey,$LauncherProfileName,(Get-JbrJava $root))
         if ($null -eq $content) {continue}
         $nonce=[Guid]::NewGuid().ToString('N')
         $plans+= [pscustomobject]@{
@@ -395,7 +440,7 @@ function Run-ProfileTests($temp) {
         $doc=Read-JsonObject $p $json
         $new=$doc['profiles'][$LauncherProfileKey]
         if ($new['name'] -cne $LauncherProfileName -or $new['lastVersionId'] -cne $FabricVersion -or !(Same-Directory $new['gameDir'] $instance) -or $doc['profiles'].Count -ne 5) {throw 'Profile was not registered correctly'}
-        if ($new['javaArgs'] -cne '-javaagent:filament-agent.jar') {throw 'Missing agent argument'}
+        if ($new['javaArgs'] -cne '-javaagent:filament-agent.jar -XX:+AllowEnhancedClassRedefinition' -or $new['javaDir'] -cne (Get-JbrJava $instance)) {throw 'Missing agent argument'}
         $check=[FilamentProfileJson]::Without([IO.File]::ReadAllText($p),$LauncherProfileKey)
         if ($check -cne [FilamentProfileJson]::Without($initial,$LauncherProfileKey)) {throw 'Unrelated launcher profile or setting changed'}
         $hashes+=Hash $p
@@ -422,7 +467,7 @@ function Run-ProfileTests($temp) {
     Register-LauncherProfile $mc $instance
     foreach ($p in $paths) {
         $doc=Read-JsonObject $p $json
-        if ($doc['profiles'].Count -ne 5 -or $doc['profiles']['manual-filament']['javaArgs'] -cne '-javaagent:filament-agent.jar') {throw 'Manual profile agent missing'}
+        if ($doc['profiles'].Count -ne 5 -or $doc['profiles']['manual-filament']['javaArgs'] -cne '-javaagent:filament-agent.jar -XX:+AllowEnhancedClassRedefinition' -or $doc['profiles']['manual-filament']['javaDir'] -cne (Get-JbrJava $instance)) {throw 'Manual profile agent missing'}
     }
     Write-Host 'Launcher profile creation, repair, preservation and no-op passed'
 }
@@ -576,7 +621,7 @@ try {
         Install-VoiceModel $root
         if (Test-Installed $root $m) {
             Write-Host 'FILAMENT is already up to date.'
-            if (!$FromGame) {Install-FilamentAgent $root $m; Register-LauncherProfile (Split-Path -Parent $root) $root}
+            if (!$FromGame) {Install-FilamentAgent $root $m; Install-Jbr $root; Register-LauncherProfile (Split-Path -Parent $root) $root}
             Start-OfficialLauncher
             Notify-GameUpdate "FILAMENT is already up to date. Select FILAMENT 26.4 and press Play."
             exit 0
@@ -586,7 +631,7 @@ try {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/filament-test-26.4.zip" -OutFile $archive -Headers $headers -TimeoutSec 300
         $result=Install-Pack $root $archive $m
         Write-Host "FILAMENT: $result"
-        if (!$FromGame) {Install-FilamentAgent $root $m; Register-LauncherProfile (Split-Path -Parent $root) $root}
+        if (!$FromGame) {Install-FilamentAgent $root $m; Install-Jbr $root; Register-LauncherProfile (Split-Path -Parent $root) $root}
         Write-Host "Open Fabric 26.4 FILAMENT in Minecraft Launcher. Game directory: $root"
         Start-OfficialLauncher
         Notify-GameUpdate "FILAMENT update complete. Select FILAMENT 26.4 and press Play."

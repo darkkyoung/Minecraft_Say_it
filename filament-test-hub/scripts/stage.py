@@ -76,7 +76,7 @@ class Stage:
         # Unexpanded template values remain strings; preserve the project metadata.
         data=json.loads(m.read_text())
         data["name"]+=" (FILAMENT test)"
-        data["depends"]["filamenthub"]="=0.1.0+26.4"
+        data["depends"]["filamenthub"]="=2.0.0+26.4"
         m.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n")
         with (self.root/"build.gradle").open("a") as f:
             f.write("\n// Test hub adapter only\ndependencies { compileOnly files("+json.dumps(str(core.resolve()))+") }\n")
@@ -132,6 +132,9 @@ def say(t):
     destination=t.file("HubVoiceModel.java")
     if destination.exists(): raise RuntimeError("Existing HubVoiceModel adapter")
     destination.write_text(adapter.read_text())
+    probe=t.file("HubReloadProbe.java")
+    if probe.exists():raise RuntimeError("Existing reload probe")
+    probe.write_text(adapter.with_name("HubReloadProbe.java").read_text())
     # The live short-syllable decoder is part of Vosk. Do not implicitly
     # download the optional 239 MB hybrid model on a new test profile.
     t.replace("VoicePreference.java", "catch(IOException ex) { return true; }", "catch(IOException ex) { return false; }")

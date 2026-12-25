@@ -30,6 +30,7 @@ final class HubUpdates {
     private static final AtomicBoolean IN_FLIGHT=new AtomicBoolean();
     private static final String INSTALLED=readTag();
     private static volatile Release latestRelease;
+    private static boolean restored;
     enum State { CHECKING, CURRENT, AVAILABLE, OFFLINE, UNKNOWN, DISABLED, APPLYING, RESTART, FAILED, APPLIED }
     record Status(State state,String tag) {}
     record Release(String tag,Instant published,String digest) {}
@@ -120,6 +121,31 @@ final class HubUpdates {
     }
 
     static String currentTag(){return HotReload.active==null?INSTALLED:HotReload.active.tag();}
+    static void ensureRestored(net.minecraft.client.Minecraft mc,HubScreen screen){
+        if(restored||Boolean.getBoolean("filamenthub.disableUpdateChecks"))return;
+        if(!HotReload.ready()||!Files.isRegularFile(HotReload.cache().resolve("active"))){
+            restored=true;return;
+        }
+        if(!IN_FLIGHT.compareAndSet(false,true))return;
+        restored=true;
+        status=new Status(State.APPLYING,currentTag());
+        CompletableFuture.supplyAsync(()->{
+            try{return HotReload.cached();}catch(Exception e){throw new java.util.concurrent.CompletionException(e);}
+        },WORKER).whenComplete((patch,error)->mc.execute(()->{
+            if(error!=null||patch==null||!HubClient.isIdle(mc)||!(mc.gui.screen() instanceof HubScreen)){
+                IN_FLIGHT.set(false);status=new Status(State.FAILED,currentTag());return;
+            }
+            HotReload.applyWithAssets(mc,patch).whenComplete((v,failure)->mc.execute(()->{
+                status=new Status(failure==null?State.APPLIED:State.FAILED,currentTag());
+                IN_FLIGHT.set(false);
+                checkAsync();
+            }));
+        }));
+    }
+    static boolean waitingForRestore(){
+        return !restored&&!Boolean.getBoolean("filamenthub.disableUpdateChecks")
+            &&HotReload.ready()&&Files.isRegularFile(HotReload.cache().resolve("active"));
+    }
     static void applyAsync(net.minecraft.client.Minecraft mc,HubScreen screen){
         var target=latestRelease;
         if(target==null||!IN_FLIGHT.compareAndSet(false,true))return;
@@ -128,23 +154,25 @@ final class HubUpdates {
             try{return HotReload.read(HotReload.download(target.tag,target.digest),target.tag,target.digest);}
             catch(Exception ex){throw new java.util.concurrent.CompletionException(ex);}
         },WORKER).whenComplete((patch,failure)->mc.execute(()->{
-            try{
-                if(failure!=null){
-                    HubClient.LOG.warn("Hot update unavailable",failure);
-                    status=new Status(failure.getCause() instanceof UnsupportedOperationException?State.RESTART:State.FAILED,target.tag);
-                    return;
-                }
-                if(!(mc.gui.screen() instanceof HubScreen)||!HubClient.isIdle(mc)||ModeGate.selected()!=null){
-                    status=new Status(State.AVAILABLE,target.tag);return;
-                }
-                HotReload.apply(patch);
-                try{HotReload.remember(target.tag,target.digest);}
-                catch(Exception ex){HubClient.LOG.warn("Applied for this session only",ex);screen.error("이번 실행에만 적용됨 · 캐시 저장 실패");}
-                status=new Status(State.APPLIED,target.tag);
-            }catch(Exception | LinkageError ex){
-                HubClient.LOG.warn("Full pack required",ex);
-                status=new Status(State.RESTART,target.tag);
-            }finally{IN_FLIGHT.set(false);}
+            if(failure!=null){
+                HubClient.LOG.warn("Hot update unavailable",failure);
+                status=new Status(failure.getCause() instanceof UnsupportedOperationException?State.RESTART:State.FAILED,target.tag);
+                IN_FLIGHT.set(false);return;
+            }
+            if(!(mc.gui.screen() instanceof HubScreen)||!HubClient.isIdle(mc)||ModeGate.selected()!=null){
+                status=new Status(State.AVAILABLE,target.tag);IN_FLIGHT.set(false);return;
+            }
+            HotReload.applyWithAssets(mc,patch).whenComplete((v,error)->mc.execute(()->{
+                try{
+                    if(error!=null){
+                        HubClient.LOG.warn("Full pack required",error);
+                        status=new Status(State.RESTART,target.tag);return;
+                    }
+                    try{HotReload.remember(target.tag,target.digest);}
+                    catch(Exception ex){HubClient.LOG.warn("Applied for this session only",ex);screen.error("이번 실행에만 적용됨 · 캐시 저장 실패");}
+                    status=new Status(State.APPLIED,target.tag);
+                }finally{IN_FLIGHT.set(false);}
+            }));
         }));
     }
 }

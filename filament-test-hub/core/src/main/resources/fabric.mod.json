@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "filamenthub",
-  "version": "0.1.0+26.4",
+  "version": "2.0.0+26.4",
   "name": "FILAMENT Test Hub",
   "description": "Isolated singleplayer developer test hub for Minecraft 26.4.",
   "environment": "*",

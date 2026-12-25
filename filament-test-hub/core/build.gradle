@@ -1,6 +1,6 @@
 plugins { id 'net.fabricmc.fabric-loom' version '1.19.7' }
 group = 'com.darkkyoung.filamenthub'
-version = '0.1.0+26.4'
+version = '2.0.0+26.4'
 dependencies {
     minecraft 'com.mojang:minecraft:26.4'
     implementation 'net.fabricmc:fabric-loader:0.20.1'
@@ -31,5 +31,12 @@ tasks.named('processResources') {
 
 tasks.named('runClientGameTest') {
     jvmArgs "-javaagent:" + file("src/main/resources/filament-agent.bin").absolutePath
+    if (providers.gradleProperty('filamentJbr').isPresent()) {
+        javaLauncher = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(25)
+            vendor = JvmVendorSpec.matching("JetBrains")
+        }
+        jvmArgs '-XX:+AllowEnhancedClassRedefinition'
+    }
     systemProperty 'filament.fixture', file('../filament-hot.zip').absolutePath
 }

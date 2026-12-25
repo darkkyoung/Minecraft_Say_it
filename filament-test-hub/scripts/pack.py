@@ -6,7 +6,7 @@ dist=root/"dist"; mods=dist/"mods"
 runtime=root/"core/runtime-mods"
 mods.mkdir(parents=True,exist_ok=True);runtime.mkdir(parents=True,exist_ok=True)
 expected=json.loads((root/"expected.json").read_text())
-expected["filamenthub"]=(str(root/"core"),"0.1.0+26.4")
+expected["filamenthub"]=(str(root/"core"),"2.0.0+26.4")
 assert set(expected)=={"bountyhunter","beddefense","sayit","filamenthub"}
 for mod,(project,version) in expected.items():
     found=[]
@@ -16,7 +16,7 @@ for mod,(project,version) in expected.items():
             data=json.loads(archive.read("fabric.mod.json"))
             if data["id"]!=mod or data["version"]!=version:continue
             assert data["depends"]["minecraft"].lstrip("=")=="26.4"
-            if mod!="filamenthub":assert data["depends"]["filamenthub"]=="=0.1.0+26.4"
+            if mod!="filamenthub":assert data["depends"]["filamenthub"]=="=2.0.0+26.4"
             else:
                 fingerprint=json.loads((root/"sources.json").read_text())["fingerprint"]
                 assert archive.read("filament-build.properties").decode().strip()=="fingerprint="+fingerprint
