@@ -163,7 +163,7 @@ jobs:
     needs: hub
     if: needs.hub.outputs.skip == 'false'
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 18
     permissions:
       contents: read
     steps:
@@ -177,7 +177,7 @@ jobs:
           path: publish
       - name: Test updater under Windows PowerShell 5.1
         shell: powershell
-        run: ./filament-test-hub/updater/Update-Filament.ps1 -SelfTest -PackDirectory publish
+        run: ./filament-test-hub/updater/Update-Filament.ps1 -SelfTest -TestRuntime -PackDirectory publish
   publish:
     needs: [hub, updater-windows]
     if: needs.hub.outputs.skip == 'false'

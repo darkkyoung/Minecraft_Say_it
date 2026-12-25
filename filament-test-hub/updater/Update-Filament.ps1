@@ -1,5 +1,5 @@
 # Updates only the isolated FILAMENT Fabric 26.4 mods directory and its dedicated launcher profile.
-param([switch]$SelfTest,[string]$PackDirectory,[switch]$FromGame,[long]$GamePid,[string]$ExpectedTag)
+param([switch]$SelfTest,[switch]$TestRuntime,[string]$PackDirectory,[switch]$FromGame,[long]$GamePid,[string]$ExpectedTag)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression
@@ -307,22 +307,25 @@ function Install-Jbr($root) {
     $archive=$temp+'.zip'
     try {
         Write-Host 'Installing FILAMENT enhanced Java 25 runtime (one-time download)...'
+        # PowerShell 5.1 progress rendering greatly slows large downloads.
+        $ProgressPreference='SilentlyContinue'
         Invoke-WebRequest -UseBasicParsing -Uri "https://cache-redirector.jetbrains.com/intellij-jbr/$JbrArchive" -OutFile $archive -TimeoutSec 600
         if ((Get-Item -LiteralPath $archive).Length -gt 536870912 -or (Get-FileHash -LiteralPath $archive -Algorithm SHA512).Hash.ToLowerInvariant() -cne $JbrSha) {throw 'Java runtime checksum mismatch'}
         [IO.Compression.ZipFile]::ExtractToDirectory($archive,$temp)
         $dirs=@(Get-ChildItem -LiteralPath $temp -Directory)
         if ($dirs.Count -ne 1) {throw 'Invalid Java runtime archive'}
-        $home=$dirs[0].FullName
-        $executable=Join-Path $home 'bin/java.exe'
-        if (!(Test-Path -LiteralPath (Join-Path $home 'bin/javaw.exe') -PathType Leaf)) {throw 'Java runtime executable missing'}
+        # $HOME is a read-only automatic variable in Windows PowerShell.
+        $jbrHome=$dirs[0].FullName
+        $executable=Join-Path $jbrHome 'bin/java.exe'
+        if (!(Test-Path -LiteralPath (Join-Path $jbrHome 'bin/javaw.exe') -PathType Leaf)) {throw 'Java runtime executable missing'}
         $oldPreference=$ErrorActionPreference
         try {
             $ErrorActionPreference='Continue'
             $output=(& $executable '-XX:+AllowEnhancedClassRedefinition' '-version' 2>&1 | Out-String)
             if ($LASTEXITCODE -ne 0 -or $output -notmatch 'JBR-25') {throw 'Enhanced Java runtime probe failed'}
         } finally {$ErrorActionPreference=$oldPreference}
-        [IO.File]::WriteAllText((Join-Path $home '.filament-verified'),$JbrSha)
-        Move-Item -LiteralPath $home -Destination $target
+        [IO.File]::WriteAllText((Join-Path $jbrHome '.filament-verified'),$JbrSha)
+        Move-Item -LiteralPath $jbrHome -Destination $target
         Write-Host 'Enhanced Java runtime verified.'
     } finally {
         if (Test-Path -LiteralPath $temp) {Remove-Item -LiteralPath $temp -Recurse -Force}
@@ -472,6 +475,27 @@ function Run-ProfileTests($temp) {
     Write-Host 'Launcher profile creation, repair, preservation and no-op passed'
 }
 
+function Run-RuntimeTests($temp) {
+    # Exercise the real installer (download, pinned hash, extraction, Java
+    # launch, atomic move and cache reuse) under Windows PowerShell 5.1.
+    $testRoot=Join-Path $temp 'runtime-profile'
+    New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
+    $originalHome=$HOME
+    [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+    Install-Jbr $testRoot
+    $java=Get-JbrJava $testRoot
+    $runtime=Join-Path $testRoot 'runtime'
+    $marker=Join-Path (Split-Path -Parent (Split-Path -Parent $java)) '.filament-verified'
+    if (!(Test-Path -LiteralPath $java -PathType Leaf) -or !(Test-Path -LiteralPath $marker -PathType Leaf) -or
+        ([IO.File]::ReadAllText($marker).Trim() -cne $JbrSha) -or $HOME -cne $originalHome) {throw 'Enhanced runtime installation failed'}
+    $markerTime=(Get-Item -LiteralPath $marker).LastWriteTimeUtc
+    $javaHash=Hash $java
+    Install-Jbr $testRoot
+    if ((Get-Item -LiteralPath $marker).LastWriteTimeUtc -ne $markerTime -or (Hash $java) -cne $javaHash -or
+        @(Get-ChildItem -LiteralPath $runtime -Force -Filter '.jbr-stage-*').Count -ne 0) {throw 'Enhanced runtime cache reuse or cleanup failed'}
+    Write-Host 'Enhanced Java runtime fresh install, launch, HOME preservation and cache reuse passed'
+}
+
 function Run-Tests {
     $temp=Join-Path ([IO.Path]::GetTempPath()) ('filament-test-'+[Guid]::NewGuid())
     New-Item -ItemType Directory -Path $temp | Out-Null
@@ -554,6 +578,7 @@ function Run-Tests {
         if ([IO.File]::ReadAllText((Join-Path $voiceDir ($VoiceName+'.zip'))) -cne 'bad archive') {throw 'Ready model caused unnecessary download'}
         Write-Host 'Voice model presence, checksum rejection and ready-cache reuse passed'
         Run-ProfileTests $temp
+        if ($TestRuntime) {Run-RuntimeTests $temp}
         Write-Host 'FILAMENT updater self-test passed' 
     } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
 }
@@ -619,9 +644,12 @@ try {
         $m=Get-Manifest (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json)
         if ($m.tag -cne $release.tag_name) { throw 'Release/manifest mismatch' }
         Install-VoiceModel $root
+        # Prepare the runtime before replacing the verified mods. A runtime
+        # download/extraction failure must not leave a newer pack half set up.
+        if (!$FromGame) {Install-Jbr $root}
         if (Test-Installed $root $m) {
             Write-Host 'FILAMENT is already up to date.'
-            if (!$FromGame) {Install-FilamentAgent $root $m; Install-Jbr $root; Register-LauncherProfile (Split-Path -Parent $root) $root}
+            if (!$FromGame) {Install-FilamentAgent $root $m; Register-LauncherProfile (Split-Path -Parent $root) $root}
             Start-OfficialLauncher
             Notify-GameUpdate "FILAMENT is already up to date. Select FILAMENT 26.4 and press Play."
             exit 0
@@ -631,7 +659,7 @@ try {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/filament-test-26.4.zip" -OutFile $archive -Headers $headers -TimeoutSec 300
         $result=Install-Pack $root $archive $m
         Write-Host "FILAMENT: $result"
-        if (!$FromGame) {Install-FilamentAgent $root $m; Install-Jbr $root; Register-LauncherProfile (Split-Path -Parent $root) $root}
+        if (!$FromGame) {Install-FilamentAgent $root $m; Register-LauncherProfile (Split-Path -Parent $root) $root}
         Write-Host "Open Fabric 26.4 FILAMENT in Minecraft Launcher. Game directory: $root"
         Start-OfficialLauncher
         Notify-GameUpdate "FILAMENT update complete. Select FILAMENT 26.4 and press Play."
