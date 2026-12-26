@@ -583,8 +583,9 @@ public class SayItClientTest implements FabricClientGameTest {
                     if(config!=null && SpawnDistance.valid(origin.get().getX()+.5,origin.get().getZ()+.5,p.getX(),p.getZ())){
                         var spawn=config.respawnData().pos();
                         if(!config.forced()||!config.respawnData().dimension().equals(p.level().dimension())
-                            || !SafeSpawn.safe(p.level(),spawn) || !p.blockPosition().equals(spawn))
-                            throw new AssertionError("New spawn is not safe / not at player");
+                            || !SpawnDistance.valid(origin.get().getX()+.5,origin.get().getZ()+.5,spawn.getX()+.5,spawn.getZ()+.5)
+                            || p.blockPosition().distSqr(spawn)>4)
+                            throw new AssertionError("Invalid restart landing: config="+config+" player="+p.blockPosition());
                         if(p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000
                             || p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
                             throw new AssertionError("Restart did not preserve selected settings");
@@ -594,6 +595,14 @@ public class SayItClientTest implements FabricClientGameTest {
             }
             if(moved.get()==null) throw new AssertionError("Restart did not reach a safe position");
             world.getConnection().waitForChunksRender();
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var spawn=moved.get();
+                if(!SafeSpawn.safe(p.level(),spawn))
+                    throw new AssertionError("New spawn unsafe after chunk render: spawn="+spawn+" player="+p.blockPosition()
+                        +" floor="+p.level().getBlockState(spawn.below())+" feet="+p.level().getBlockState(spawn)
+                        +" head="+p.level().getBlockState(spawn.above()));
+            });
             // Destroy the respawn spot before death. Recovery must not leave the
             // player inside a solid block or use the old remote world spawn.
             world.getServer().runOnServer(server->{

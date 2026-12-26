@@ -16,6 +16,8 @@ import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.GameType;
@@ -296,12 +298,17 @@ public final class SayIt implements ModInitializer {
             if(at==null||!SafeSpawn.safe(level,at)){
                 failMove(p,s,"안전한 위치를 찾지 못했습니다. 기존 위치와 설정을 유지합니다.");return;
             }
+            // Hand off to vanilla's short-lived player-spawn ticket before
+            // dropping our search ticket, so the full chunk cannot unload
+            // between teleport and the next player-tracking tick.
+            level.getChunkSource().addTicketWithRadius(TicketType.PLAYER_SPAWN,ChunkPos.containing(at),0);
             p.stopRiding();
             if(!p.teleportTo(level,at.getX()+.5,at.getY(),at.getZ()+.5,Set.of(),p.getYRot(),0,true)){
                 failMove(p,s,"이동에 실패했습니다. 기존 도전을 계속합니다.");return;
             }
             p.setDeltaMovement(0,0,0);p.resetFallDistance();
             SafeSpawn.setSpawn(p,level,at);
+            LOG.debug("Safe {} landing: player={}, spawn={}",move.restart?"restart":"respawn",p.blockPosition(),at);
             closeMove(p.getUUID());s.resume();s.anchor=SafeSpawn.anchor(p);
             if(move.restart) beginGame(p,s,true);
             else {runState(p,s,false);tell(p,"§a안전한 위치로 리스폰했습니다.");}
