@@ -3,6 +3,10 @@ package com.darkkyoung.sayit;
 import java.util.*;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -12,6 +16,8 @@ import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.GameType;
@@ -29,8 +35,17 @@ public final class SayIt implements ModInitializer {
     private final Map<UUID,GameType> previousMode=new HashMap<>();
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("SayIt");
     private static final int MAX_PENDING=8;
+    private record Relocation(ServerPlayer player,SafeSpawn.Search search,boolean restart,GameType mode,int created) {}
+    private final LinkedHashMap<UUID,Relocation> relocations=new LinkedHashMap<>();
 
     public void onInitialize() {
+        SafeSpawn.register();
+        ServerPlayerEvents.AFTER_RESPAWN.register((old,p,alive)->{if(!alive) recover(old,p);});
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
+            if(!(entity instanceof ServerPlayer p)) return true;
+            var move=relocations.get(p.getUUID());
+            return move==null || move.restart || move.player!=p;
+        });
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(VoiceRequest.TYPE,VoiceRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(SessionState.TYPE,SessionState.CODEC);
@@ -50,11 +65,13 @@ public final class SayIt implements ModInitializer {
         }));
         ServerTickEvents.END_SERVER_TICK.register(this::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{
+            closeMove(handler.player.getUUID());
             sessions.remove(handler.player.getUUID());
             jobs.remove(handler.player.getUUID());
             pending.remove(handler.player.getUUID());
             restoreMode(handler.player);
         });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server->{for(var id:List.copyOf(relocations.keySet())) closeMove(id);});
         ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); });
     }
 
@@ -179,34 +196,146 @@ public final class SayIt implements ModInitializer {
         else jobs.put(user,job);
     }
 
+    private void clearJobs(UUID id){jobs.remove(id);pending.remove(id);}
+    private void closeMove(UUID id){
+        var move=relocations.remove(id);
+        if(move!=null){
+            move.search.close();
+            if(move.restart && !move.player.isRemoved()) move.player.setGameMode(move.mode);
+        }
+    }
+    private void runState(ServerPlayer p,Session s,boolean fresh){
+        state(p,(fresh?"running-":"resume-")+(s.hold?"hold":"always")+"/"+s.target);
+    }
+    private void beginGame(ServerPlayer p,Session s,boolean restart){
+        p.closeContainer();
+        if(s.clearInventory){
+            p.getInventory().clearContent();
+            for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND))
+                p.setItemSlot(slot,ItemStack.EMPTY);
+            p.containerMenu.setCarried(ItemStack.EMPTY);
+            p.inventoryMenu.setCarried(ItemStack.EMPTY);
+            p.inventoryMenu.broadcastChanges();
+        }
+        if(s.resetTime) resetWorldClock(p.level().getServer());
+        p.setGameMode(GameType.SURVIVAL);
+        s.anchor=SafeSpawn.anchor(p);
+        runState(p,s,true);
+        title(p,restart?"§a§l재시작!":"§a§l시작!");
+    }
+    private void restart(ServerPlayer p,Session s){
+        if(!s.running()) return;
+        if(!relocations.isEmpty()){tell(p,"다른 안전 위치 탐색이 진행 중입니다. 잠시 후 다시 시도하세요.");return;}
+        var level=p.level().getServer().overworld();
+        double scale=DimensionType.getTeleportationScale(p.level().dimensionType(),level.dimensionType());
+        double x=p.getX()*scale,z=p.getZ()*scale;
+        var search=new SafeSpawn.Search(level,x,z,BlockPos.containing(x,0,z),true);
+        clearJobs(p.getUUID());
+        s.beginRestart();
+        relocations.put(p.getUUID(),new Relocation(p,search,true,p.gameMode.getGameModeForPlayer(),p.level().getServer().getTickCount()));
+        p.closeContainer();
+        p.setGameMode(GameType.ADVENTURE);
+        state(p,"relocating");title(p,"§e§l3");
+    }
+    private void recover(ServerPlayer old,ServerPlayer p){
+        UUID id=p.getUUID();
+        var s=sessions.get(id);
+        if(s==null || !(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING)) return;
+        boolean interrupted=!s.running();
+        var prior=relocations.get(id);
+        closeMove(id);clearJobs(id);
+        if(prior!=null&&prior.restart) p.setGameMode(prior.mode);
+        s.resume();
+        if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");return;}
+        var saved=s.anchor!=null?s.anchor:SafeSpawn.anchor(old);
+        var at=p.blockPosition();
+        boolean near=p.level().dimension().equals(saved.dimension()) &&
+            Math.hypot((double)at.getX()-saved.pos().getX(),(double)at.getZ()-saved.pos().getZ())<=32;
+        if(near && SafeSpawn.safe(p.level(),at)){
+            if(p.getRespawnConfig()==null && !at.equals(saved.pos())) SafeSpawn.setSpawn(p,p.level(),at);
+            s.anchor=SafeSpawn.anchor(p);
+            if(interrupted) runState(p,s,false);
+            return;
+        }
+        // Preserve valid vanilla bed/anchor respawns in other dimensions.
+        var level=p.level().getServer().overworld();
+        var anchor=saved.dimension().equals(level.dimension())?saved.pos():level.getRespawnData().pos();
+        if(relocations.size()>=8){runState(p,s,false);tell(p,"안전 위치 탐색이 혼잡합니다. 기존 리스폰 위치를 유지합니다.");return;}
+        s.stage=Session.Stage.RECOVERING;
+        relocations.put(id,new Relocation(p,new SafeSpawn.Search(level,anchor.getX()+.5,anchor.getZ()+.5,anchor,false),false,p.gameMode.getGameModeForPlayer(),p.level().getServer().getTickCount()));
+        state(p,"recovering");tell(p,"안전한 리스폰 위치 탐색 중");
+    }
+    private void failMove(ServerPlayer p,Session s,String message){
+        closeMove(p.getUUID());s.resume();runState(p,s,false);tell(p,message);
+    }
+    private void tickMove(MinecraftServer server){
+        if(relocations.isEmpty())return;
+        // Only one candidate ticket active globally. Recovery waits are bounded by
+        // skipping stale/disconnected players; no synchronous generation.
+        for(var queued:List.copyOf(relocations.entrySet())){
+            var m=queued.getValue(); var player=m.player;var session=sessions.get(queued.getKey());
+            if(session==null||server.getPlayerList().getPlayer(queued.getKey())!=player||!player.isAlive()){
+                closeMove(queued.getKey()); continue;
+            }
+            if(server.getTickCount()-m.created>SafeSpawn.SEARCH_TICKS+60)
+                failMove(player,session,"안전한 위치 탐색 시간이 초과되었습니다. 기존 도전을 계속합니다.");
+        }
+        if(relocations.isEmpty())return;
+        var entry=relocations.entrySet().iterator().next();
+        var move=entry.getValue();var p=move.player;var s=sessions.get(entry.getKey());
+        if(s==null || server.getPlayerList().getPlayer(entry.getKey())!=p){closeMove(entry.getKey());return;}
+        if(!p.isAlive()) {move.search.close();return;} // AFTER_RESPAWN/disconnect cleans up.
+        if(!allowed(p)){closeMove(entry.getKey());restoreMode(p);s.reset();state(p,"welcome");return;}
+        if(move.restart && s.remaining>0){
+            if(--s.remaining==0) tell(p,"안전한 위치 탐색 중");
+            else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
+            return;
+        }
+        try{
+            move.search.tick();
+            if(!move.search.finished())return;
+            var at=move.search.result();var level=move.search.level;
+            if(at==null||!SafeSpawn.safe(level,at)){
+                failMove(p,s,"안전한 위치를 찾지 못했습니다. 기존 위치와 설정을 유지합니다.");return;
+            }
+            // Hand off to vanilla's short-lived player-spawn ticket before
+            // dropping our search ticket, so the full chunk cannot unload
+            // between teleport and the next player-tracking tick.
+            level.getChunkSource().addTicketWithRadius(TicketType.PLAYER_SPAWN,ChunkPos.containing(at),0);
+            p.stopRiding();
+            if(!p.teleportTo(level,at.getX()+.5,at.getY(),at.getZ()+.5,Set.of(),p.getYRot(),0,true)){
+                failMove(p,s,"이동에 실패했습니다. 기존 도전을 계속합니다.");return;
+            }
+            p.setDeltaMovement(0,0,0);p.resetFallDistance();
+            SafeSpawn.setSpawn(p,level,at);
+            LOG.debug("Safe {} landing: player={}, spawn={}",move.restart?"restart":"respawn",p.blockPosition(),at);
+            closeMove(p.getUUID());s.resume();s.anchor=SafeSpawn.anchor(p);
+            if(move.restart) beginGame(p,s,true);
+            else {runState(p,s,false);tell(p,"§a안전한 위치로 리스폰했습니다.");}
+        }catch(RuntimeException ex){
+            LOG.warn("Safe position search failed",ex);
+            failMove(p,s,"안전한 위치 탐색에 실패했습니다. 기존 도전을 계속합니다.");
+        }
+    }
     private void tick(MinecraftServer server) {
         for(var p:server.getPlayerList().getPlayers()){
             var s=sessions.get(p.getUUID());
-            if(s==null || s.stage!=Session.Stage.COUNTDOWN) continue;
+            if(s==null)continue;
+            if(s.running()&&p.isAlive()&&p.getRespawnConfig()!=null) {
+                s.anchor=p.getRespawnConfig().respawnData();
+            }
+            if(s.stage!=Session.Stage.COUNTDOWN) continue;
             if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");continue;}
-            if(s.tick()){
-                p.closeContainer();
-                if(s.clearInventory){
-                p.getInventory().clearContent();
-                for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND))
-                    p.setItemSlot(slot,ItemStack.EMPTY);
-                p.containerMenu.setCarried(ItemStack.EMPTY);
-                p.inventoryMenu.setCarried(ItemStack.EMPTY);
-                p.inventoryMenu.broadcastChanges();
-                }
-                if(s.resetTime) resetWorldClock(server);
-                p.setGameMode(GameType.SURVIVAL);
-                state(p,(s.hold?"running-hold":"running-always")+"/"+s.target);
-                title(p,"§a§l시작!");
-
-            }else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
+            if(s.tick()) beginGame(p,s,false);
+            else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
+        tickMove(server);
         long end=System.nanoTime()+4_000_000L;
         for (var entry:List.copyOf(jobs.entrySet())) {
             var job=entry.getValue();
             var sweep=job.sweep;
             var p=sweep.owner;
-            if (p.level()!=sweep.level || server.getPlayerList().getPlayer(entry.getKey())!=p || !allowed(p)) {
+            if (p.level()!=sweep.level || server.getPlayerList().getPlayer(entry.getKey())!=p || !allowed(p) || !sessions.containsKey(entry.getKey()) || !sessions.get(entry.getKey()).running()) {
                 jobs.remove(entry.getKey());
                 pending.remove(entry.getKey());
                 continue;
@@ -252,13 +381,18 @@ public final class SayIt implements ModInitializer {
         switch(key){
             case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory+"/"+s.resetTime);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
-            case "cancel" -> {if(!s.running()){restoreMode(p);s.reset();state(p,"welcome");}}
+            case "cancel" -> {
+                if(s.stage==Session.Stage.RELOCATING) failMove(p,s,"재시작을 취소했습니다.");
+                else if(!s.running()&&s.stage!=Session.Stage.RECOVERING){restoreMode(p);s.reset();state(p,"welcome");}
+            }
+            case "restart" -> restart(p,s);
             case "confirm" -> {if(s.confirm()){
                 previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
                 p.setGameMode(GameType.ADVENTURE);
                 state(p,"countdown");title(p,"§e§l3");
             }}
-            case "stop" -> {if(s.running()){
+            case "stop" -> {if(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING){
+                closeMove(p.getUUID());
                 jobs.remove(p.getUUID());pending.remove(p.getUUID());
                 restoreMode(p);
                 s.reset();state(p,"welcome");

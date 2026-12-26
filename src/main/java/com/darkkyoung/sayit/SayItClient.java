@@ -25,7 +25,7 @@ public final class SayItClient implements ClientModInitializer {
     private Names names;
     private Session.Target target=Session.Target.BLOCKS;
     private String pendingScreen;
-    private boolean running, hold, wantAssist;
+    private boolean running, hold, wantAssist, relocating, relocationMuted;
     private final HudOptions hudOptions=new HudOptions();
     private final VoiceHud voiceHud=new VoiceHud(mic,hudOptions);
     private final InfoHud infoHud=new InfoHud(hudOptions);
@@ -48,21 +48,29 @@ public final class SayItClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(SessionState.TYPE,(payload,ctx)->{
             String state=payload.state();
             if(state.startsWith("menu/")){pendingScreen=state;return;}
-            boolean wasRunning=running;
-            running=state.startsWith("running-");
-            if(running&&!wasRunning)infoHud.begin();
-            else if(!running)infoHud.stop();
+            boolean wasRunning=running,wasRelocating=relocating;
+            relocating=state.equals("relocating")||state.equals("recovering");
+            boolean resumed=state.startsWith("resume-");
+            running=state.startsWith("running-")||resumed;
+            if(relocating&&!wasRelocating) relocationMuted=mic.muted()||mic.mode()!=Microphone.Mode.LIVE;
+            if(running){
+                if(resumed) infoHud.running=true;
+                else if(!wasRunning) infoHud.begin();
+            }else if(relocating) infoHud.running=false;
+            else infoHud.stop();
             voiceHud.running=running;
-            hold=state.startsWith("running-hold");
-            if(!running) mic.stop();
+            hold=state.startsWith("running-hold")||state.startsWith("resume-hold");
+            if(relocating){voiceHud.clearGuide();mic.pause(true);}
+            else if(!running) mic.stop();
             pendingScreen=state.equals("welcome")?state:null;
-            if(state.equals("countdown") || running) {
+            if(state.equals("countdown") || running || relocating) {
                 if(ctx.client().gui.screen() instanceof ChallengeScreen) ctx.client().gui.setScreen(null);
             }
             if(running){
                 var next=state.contains("/")?Session.Target.valueOf(state.split("/")[1]):Session.Target.BLOCKS;
-                if(next!=target){target=next;names=null;}
+                if(next!=target){target=next;names=null;mic.stop();}
                 change(Microphone.Mode.LIVE);
+                if(wasRelocating&&relocationMuted) mic.mute(true);
             }
         });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->
@@ -82,7 +90,7 @@ public final class SayItClient implements ClientModInitializer {
                         .then(literal("hybrid").executes(c->selectVoice(true)))))
                 .then(literal("delete").then(argument("block",StringArgument.greedyString())
                     .executes(c->erase(StringArgument.getString(c,"block")))))));
-        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; pendingScreen=null; target=Session.Target.BLOCKS; voiceHud.running=false; infoHud.stop(); running=false; hold=false;});
+        ClientPlayConnectionEvents.DISCONNECT.register((listener,game)->{mic.stop(); names=null; pendingScreen=null; target=Session.Target.BLOCKS; voiceHud.running=false; infoHud.stop(); running=false; hold=false; relocating=false; relocationMuted=false;});
         ClientTickEvents.END_CLIENT_TICK.register(game->{
             if (game.player==null || game.level==null) {
                 if (mic.mode()!=Microphone.Mode.OFF) mic.stop();
@@ -100,7 +108,7 @@ public final class SayItClient implements ClientModInitializer {
             voiceHud.guideEnabled=hudOptions.guide;
             infoHud.tick(game.isPaused());
             boolean personal=running && target.items() && game.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen;
-            boolean pause=game.isPaused() || !game.isWindowActive() || (game.gui.screen()!=null && !personal);
+            boolean pause=relocating || game.isPaused() || !game.isWindowActive() || (game.gui.screen()!=null && !personal);
             boolean held=push.isDown();
             if(personal && hold && !pause){
                 var key=KeyMappingHelper.getBoundKeyOf(push);

@@ -15,6 +15,7 @@ final class VoiceHud {
     private long guideUntil;
     private GuideLine cachedGuide;
     private record GuideLine(int available,String prefix,String middle,String suffix,int width,boolean removed){}
+    void clearGuide(){guideUntil=0;cachedGuide=null;}
     void guide(String words,String blocks,String items) { guideWords=words; guideBlocks=blocks; guideItems=items; cachedGuide=null; guideUntil=System.nanoTime()+5_000_000_000L; }
     net.minecraft.client.KeyMapping toggle,editor;
     private static final Identifier EDIT_ICON=Identifier.fromNamespaceAndPath("sayit","textures/gui/sprites/hud_move.png");
