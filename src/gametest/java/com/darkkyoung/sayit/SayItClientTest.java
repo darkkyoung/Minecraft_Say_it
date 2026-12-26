@@ -544,6 +544,84 @@ public class SayItClientTest implements FabricClientGameTest {
                     if(mode.equals("both")) actualReport(chat,0,Blocks.IRON_ORE);
                 });
             }
+            // Drive the actual menu, not a test-only relocation path. The final
+            // challenge above has time-off and clear-off.
+            var origin=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->origin.set(server.getPlayerList().getPlayers().getFirst().blockPosition()));
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!menu")));
+            context.waitForScreen(ChallengeScreen.class);
+            pressContaining(context,"재시작");
+            context.takeScreenshot("sayit-restart-confirm");
+            pressContaining(context,"이전");
+            pressContaining(context,"재시작");
+            pressContaining(context,"재시작 (3초)");
+            context.waitTicks(10);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE)
+                    throw new AssertionError("Restart countdown not active");
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!cancel")));
+            context.waitTicks(5);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL
+                    || SpawnDistance.valid(origin.get().getX(),origin.get().getZ(),p.getX(),p.getZ()))
+                    throw new AssertionError("Cancel relocated player");
+                if(p.getInventory().getItem(1).getCount()!=3) throw new AssertionError("Cancel removed inventory");
+                origin.set(p.blockPosition());
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!menu")));
+            context.waitForScreen(ChallengeScreen.class);
+            pressContaining(context,"재시작");pressContaining(context,"재시작 (3초)");
+            var moved=new AtomicReference<BlockPos>();
+            for(int i=0;i<75 && moved.get()==null;i++){
+                context.waitTicks(10);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    var config=p.getRespawnConfig();
+                    if(config!=null && SpawnDistance.valid(origin.get().getX()+.5,origin.get().getZ()+.5,p.getX(),p.getZ())){
+                        var spawn=config.respawnData().pos();
+                        if(!config.forced()||!config.respawnData().dimension().equals(p.level().dimension())
+                            || !SafeSpawn.safe(p.level(),spawn) || !p.blockPosition().equals(spawn))
+                            throw new AssertionError("New spawn is not safe / not at player");
+                        if(p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000
+                            || p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
+                            throw new AssertionError("Restart did not preserve selected settings");
+                        moved.set(spawn);
+                    }
+                });
+            }
+            if(moved.get()==null) throw new AssertionError("Restart did not reach a safe position");
+            world.getConnection().waitForChunksRender();
+            // Destroy the respawn spot before death. Recovery must not leave the
+            // player inside a solid block or use the old remote world spawn.
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var spawn=moved.get();
+                p.level().setBlock(spawn,Blocks.STONE.defaultBlockState(),3);
+                p.level().setBlock(spawn.above(),Blocks.STONE.defaultBlockState(),3);
+                p.kill(p.level());
+            });
+            context.waitFor(mc->mc.player.isDeadOrDying());
+            context.runOnClient(mc->mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundClientCommandPacket(
+                net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN)));
+            var recovered=new AtomicReference<BlockPos>();
+            for(int i=0;i<75 && recovered.get()==null;i++){
+                context.waitTicks(10);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    var config=p.getRespawnConfig();
+                    if(p.isAlive()&&config!=null&&!config.respawnData().pos().equals(moved.get())
+                        && SafeSpawn.safe(p.level(),config.respawnData().pos())){
+                        if(Math.hypot(p.getX()-moved.get().getX(),p.getZ()-moved.get().getZ())>32)
+                            throw new AssertionError("Recovery skipped nearby safe terrain");
+                        recovered.set(config.respawnData().pos());
+                    }
+                });
+            }
+            if(recovered.get()==null) throw new AssertionError("Unsafe spawn was not recovered");
+            System.out.println("SayIt safe restart and respawn passed");
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }
