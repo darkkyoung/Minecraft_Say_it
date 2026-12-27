@@ -75,6 +75,9 @@ public final class SayItClient implements ClientModInitializer {
                     prewarmRequested=true;
                 if(mic.mode()==Microphone.Mode.LIVE)mic.mute(false);
                 relocationMuted=false;
+            }else if(state.equals("inactive")){
+                mic.stop();voiceHud.clearGuide();prewarmRequested=false;
+                if(ctx.client().gui.screen() instanceof ChallengeScreen)ctx.client().gui.setScreen(null);
             }else if(state.equals("welcome")){
                 // First welcome starts loading immediately on the next world tick.
                 // Returning to setup releases a live microphone and rebuilds the warm model.

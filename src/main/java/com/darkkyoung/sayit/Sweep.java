@@ -100,6 +100,9 @@ final class Sweep {
                             if(!keep) removedKinds.add(state.getBlock());
                             removed++;
                             writes++;
+                            // Neighbor updates and drops may be costly. Yield immediately once
+                            // a mutation consumed the remaining shared time budget.
+                            if(System.nanoTime()-deadline>=0)return false;
                         }
                     }
                 }

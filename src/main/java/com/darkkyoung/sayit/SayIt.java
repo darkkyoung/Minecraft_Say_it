@@ -35,9 +35,9 @@ public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
     private record RestartPrompt(String token,long expires){}
     private final Map<UUID,RestartPrompt> restartPrompts=new HashMap<>();
-    private record Group(String label,Set<Block> blocks,Set<Item> removedItems) {}
-    private record Job(Sweep sweep,List<Group> groups) {}
-    private final Map<UUID,Job> jobs = new LinkedHashMap<>();
+    private record Job(Sweep sweep,List<String> words,Set<Item> removedItems) {}
+    private final LinkedHashMap<UUID,Job> jobs = new LinkedHashMap<>();
+    private final RequestBudget globalEraseBudget=new RequestBudget(32,1);
     private final Map<UUID,ArrayDeque<Job>> pending=new HashMap<>();
     private final Map<UUID,GameType> previousMode=new HashMap<>();
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("SayIt");
@@ -94,14 +94,22 @@ public final class SayIt implements ModInitializer {
             pending.remove(handler.player.getUUID());
             restoreMode(handler.player);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server->{for(var id:List.copyOf(relocations.keySet())) closeMove(id);});
-        ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); restartPrompts.clear(); });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server->{
+            for(var id:List.copyOf(relocations.keySet())) closeMove(id);
+            for(var p:server.getPlayerList().getPlayers()) restoreMode(p);
+            jobs.clear();pending.clear();restartPrompts.clear();
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); restartPrompts.clear(); globalEraseBudget.reset(); });
     }
 
     static boolean allowed(ServerPlayer p) {
+        return p.isAlive() && !p.isSpectator() && authorized(p);
+    }
+
+    private static boolean authorized(ServerPlayer p) {
         var server=p.level().getServer();
-        return p.isAlive() && !p.isSpectator() && (server.isSingleplayerOwner(p.nameAndId())
-                || p.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
+        return server.isSingleplayerOwner(p.nameAndId())
+                || p.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
     }
 
     static Block resolve(String raw) {
@@ -120,7 +128,11 @@ public final class SayIt implements ModInitializer {
     private Session permit(ServerPlayer p) {
         UUID user=p.getUUID();
         Session session=sessions.get(user);
-        if (!allowed(p) || session==null || !session.running()) return null;
+        if (!allowed(p) || session==null || !session.running()
+                || !ServerPlayNetworking.canSend(p,SessionState.TYPE)) return null;
+        int tick=p.level().getServer().getTickCount();
+        // Even item-only or invalid requests have a cost. Reject before resolving IDs.
+        if(!session.eraseBudget.tryAcquire(tick) || !globalEraseBudget.tryAcquire(tick)) return null;
         if (jobs.containsKey(user)) {
             var queue=pending.get(user);
             if(queue!=null && queue.size()>=MAX_PENDING) { LOG.debug("Voice queue full"); return null; }
@@ -132,35 +144,40 @@ public final class SayIt implements ModInitializer {
         Session s=permit(p);
         if (s==null || !s.target.blocks()) return;
         Block block=resolve(key,s.protect);
-        if (block!=null) start(p,s,List.of(new Group("",Set.of(block),Set.of())),false);
+        if (block!=null) start(p,s,Set.of(block),List.of(),Set.of(),false);
     }
 
     private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
         Session s=permit(p);
         if (s==null) return;
-        var groups=new ArrayList<Group>();
+        var blocks=new HashSet<Block>();
+        var items=new HashSet<Item>();
+        var words=new LinkedHashSet<String>();
+        // Collect all registry targets first. Scan the player's inventory at most once per packet,
+        // regardless of the number of matched words or overlapping item groups.
         for (var match:matches) {
-            var blocks=new HashSet<Block>();
-            var items=new HashSet<net.minecraft.world.item.Item>();
+            boolean valid=false;
             for (String id:match.ids()) {
                 if(id.startsWith(Names.ITEM)){
                     if(!s.target.items()) continue;
                     var key=Identifier.tryParse(id.substring(Names.ITEM.length()));
-                    if(key!=null && key.getNamespace().equals("minecraft") && BuiltInRegistries.ITEM.containsKey(key))
-                        items.add(BuiltInRegistries.ITEM.getValue(key));
+                    if(key!=null && key.getNamespace().equals("minecraft") && BuiltInRegistries.ITEM.containsKey(key)){
+                        items.add(BuiltInRegistries.ITEM.getValue(key));valid=true;
+                    }
                 } else if(s.target.blocks()){
                     Block block=resolve(id,s.protect);
-                    if (block!=null) blocks.add(block);
+                    if (block!=null){blocks.add(block);valid=true;}
                 }
             }
-            Set<Item> removedItems=items.isEmpty()?Set.of():eraseItems(p,items);
-            if (!items.isEmpty() || !blocks.isEmpty()) groups.add(new Group(match.label(),blocks,removedItems));
+            if(valid&&!match.label().isBlank()) words.add(match.label());
         }
-        if (groups.stream().anyMatch(g->!g.removedItems().isEmpty())) p.inventoryMenu.broadcastChanges();
-        if (!groups.isEmpty()) start(p,s,groups,true);
+        if(blocks.isEmpty() && items.isEmpty())return;
+        Set<Item> removedItems=items.isEmpty()?Set.of():eraseItems(p,items);
+        if(!removedItems.isEmpty()) p.inventoryMenu.broadcastChanges();
+        start(p,s,blocks,List.copyOf(words),removedItems,true);
     }
 
-    private static Set<Item> eraseItems(ServerPlayer p,Set<Item> items){
+    static Set<Item> eraseItems(ServerPlayer p,Set<Item> items){
         if(p.containerMenu!=p.inventoryMenu) return Set.of();
         var inventory=p.getInventory();
         var removed=new HashSet<Item>();
@@ -191,12 +208,11 @@ public final class SayIt implements ModInitializer {
         }
         return block.getDescriptionId();
     }
-    private void report(ServerPlayer p,List<Group> groups,Set<Block> removed){
+    private void report(ServerPlayer p,List<String> words,Set<Block> removed,Set<Item> removedItems){
         var blockKeys=new TreeSet<String>(); var itemKeys=new TreeSet<String>();
         for(Block block:removed) blockKeys.add(reportKey(block));
-        for(var group:groups) for(Item item:group.removedItems()) itemKeys.add(item.getDescriptionId());
+        for(Item item:removedItems) itemKeys.add(item.getDescriptionId());
         if(ServerPlayNetworking.canSend(p,GuideResult.TYPE)) {
-            var words=groups.stream().map(Group::label).filter(v->!v.isBlank()).distinct().limit(8).toList();
             if(!words.isEmpty() || !blockKeys.isEmpty() || !itemKeys.isEmpty()) {
                 String recognized=String.join(", ",words);
                 String blocks=String.join("\n",blockKeys.stream().limit(40).toList());
@@ -209,12 +225,10 @@ public final class SayIt implements ModInitializer {
         }
     }
 
-    private void start(ServerPlayer p,Session s,List<Group> groups,boolean voice) {
-        var blocks=new HashSet<Block>();
-        for (var group:groups) blocks.addAll(group.blocks);
-        if(blocks.isEmpty()){report(p,groups,Set.of());return;}
+    private void start(ServerPlayer p,Session s,Set<Block> blocks,List<String> words,Set<Item> removedItems,boolean voice) {
+        if(blocks.isEmpty()){report(p,words,Set.of(),removedItems);return;}
         UUID user=p.getUUID();
-        var job=new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect,voice),groups);
+        var job=new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect,voice),words,removedItems);
         if(jobs.containsKey(user)) pending.computeIfAbsent(user,k->new ArrayDeque<>()).addLast(job);
         else jobs.put(user,job);
     }
@@ -272,7 +286,7 @@ public final class SayIt implements ModInitializer {
     private void restart(ServerPlayer p,Session s){
         restartPrompts.remove(p.getUUID());
         if(!s.running()) return;
-        if(!relocations.isEmpty()){tell(p,"다른 안전 위치 탐색이 진행 중입니다. 잠시 후 다시 시도하세요.");return;}
+        if(relocations.values().stream().anyMatch(m->m.player.isAlive())){tell(p,"다른 안전 위치 탐색이 진행 중입니다. 잠시 후 다시 시도하세요.");return;}
         var level=p.level().getServer().overworld();
         double scale=DimensionType.getTeleportationScale(p.level().dimensionType(),level.dimensionType());
         double x=p.getX()*scale,z=p.getZ()*scale;
@@ -288,13 +302,15 @@ public final class SayIt implements ModInitializer {
         UUID id=p.getUUID();
         restartPrompts.remove(id);
         var s=sessions.get(id);
-        if(s==null || !(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING)) return;
+        if(s==null)return;
+        if(s.stage==Session.Stage.COUNTDOWN){endSession(p,s,authorized(p)?"welcome":"inactive");return;}
+        if(!(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING)) return;
         boolean interrupted=!s.running();
         var prior=relocations.get(id);
         closeMove(id);clearJobs(id);
         if(prior!=null&&prior.restart) p.setGameMode(prior.mode);
         s.resume();
-        if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");return;}
+        if(!allowed(p)){endSession(p,s,"inactive");return;}
         var saved=s.anchor!=null?s.anchor:SafeSpawn.anchor(old);
         var at=p.blockPosition();
         boolean near=p.level().dimension().equals(saved.dimension()) &&
@@ -322,18 +338,21 @@ public final class SayIt implements ModInitializer {
         // skipping stale/disconnected players; no synchronous generation.
         for(var queued:List.copyOf(relocations.entrySet())){
             var m=queued.getValue(); var player=m.player;var session=sessions.get(queued.getKey());
-            if(session==null||server.getPlayerList().getPlayer(queued.getKey())!=player||!player.isAlive()){
+            if(session==null||server.getPlayerList().getPlayer(queued.getKey())!=player){
                 closeMove(queued.getKey()); continue;
             }
+            // A dead player may stay on the death screen indefinitely. Release their ticket
+            // immediately without discarding the saved game mode needed by AFTER_RESPAWN.
+            if(!player.isAlive()){m.search.close();continue;}
             if(server.getTickCount()-m.created>SafeSpawn.SEARCH_TICKS+60)
                 failMove(player,session,"안전한 위치 탐색 시간이 초과되었습니다. 기존 도전을 계속합니다.");
         }
-        if(relocations.isEmpty())return;
-        var entry=relocations.entrySet().iterator().next();
+        var entry=relocations.entrySet().stream().filter(e->e.getValue().player.isAlive()).findFirst().orElse(null);
+        if(entry==null)return;
         var move=entry.getValue();var p=move.player;var s=sessions.get(entry.getKey());
         if(s==null || server.getPlayerList().getPlayer(entry.getKey())!=p){closeMove(entry.getKey());return;}
         if(!p.isAlive()) {move.search.close();return;} // AFTER_RESPAWN/disconnect cleans up.
-        if(!allowed(p)){closeMove(entry.getKey());restoreMode(p);s.reset();state(p,"welcome");return;}
+        if(!allowed(p)){endSession(p,s,"inactive");return;}
         if(move.restart && s.remaining>0){
             if(--s.remaining==0) tell(p,"안전한 위치 탐색 중");
             else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
@@ -375,30 +394,35 @@ public final class SayIt implements ModInitializer {
         for(var p:server.getPlayerList().getPlayers()){
             var s=sessions.get(p.getUUID());
             if(s==null)continue;
+            if(s.stage!=Session.Stage.WELCOME && (!authorized(p)||p.isSpectator())){
+                endSession(p,s,"inactive");continue;
+            }
             if(s.running()&&p.isAlive()&&p.getRespawnConfig()!=null) {
                 s.anchor=p.getRespawnConfig().respawnData();
             }
             if(s.stage!=Session.Stage.COUNTDOWN) continue;
-            if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");continue;}
+            // A dead player is reset by AFTER_RESPAWN on the replacement player entity.
+            if(!p.isAlive())continue;
             if(s.tick()) beginGame(p,s);
             else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
         tickMove(server);
         if(jobs.isEmpty())return;
         long end=System.nanoTime()+4_000_000L;
-        for (var entry:List.copyOf(jobs.entrySet())) {
+        int count=jobs.size();
+        for(int i=0;i<count && System.nanoTime()-end<0;i++){
+            var entry=jobs.pollFirstEntry();
+            if(entry==null)break;
             var job=entry.getValue();
             var sweep=job.sweep;
             var p=sweep.owner;
             if (p.level()!=sweep.level || server.getPlayerList().getPlayer(entry.getKey())!=p || !allowed(p) || !sessions.containsKey(entry.getKey()) || !sessions.get(entry.getKey()).running()) {
-                jobs.remove(entry.getKey());
                 pending.remove(entry.getKey());
                 continue;
             }
             if (sweep.step(end)) {
-                jobs.remove(entry.getKey());
                 LOG.debug("Erase finished: removed={}, skipped={}, kinds={}",sweep.removed,sweep.skipped,sweep.removedKinds.size());
-                report(p,job.groups,sweep.removedKinds);
+                report(p,job.words,sweep.removedKinds,job.removedItems);
                 var queue=pending.get(entry.getKey());
                 if(queue!=null){
                     var next=queue.pollFirst();
@@ -407,16 +431,28 @@ public final class SayIt implements ModInitializer {
                 }
             } else {
                 // Rotate expensive work to avoid starving another player.
-                jobs.remove(entry.getKey());
                 jobs.put(entry.getKey(),job);
             }
-            if (System.nanoTime()-end>=0) break;
         }
     }
     static void resetWorldClock(MinecraftServer server) {
         var clocks=server.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_CLOCK);
         server.clockManager().setTotalTicks(clocks.getOrThrow(net.minecraft.world.clock.WorldClocks.OVERWORLD),0L);
         server.forceGameTimeSynchronization();
+    }
+    private void endSession(ServerPlayer p,Session s,String status){
+        UUID id=p.getUUID();
+        var mode=p.gameMode.getGameModeForPlayer();
+        boolean inactive=status.equals("inactive");
+        boolean temporaryAdventure=s.stage==Session.Stage.COUNTDOWN||s.stage==Session.Stage.RELOCATING;
+        closeMove(id);clearJobs(id);restartPrompts.remove(id);
+        if(inactive){
+            // Do not restore former creative privileges after an admin revoked permissions,
+            // or undo a spectator switch. Only undo adventure mode that we imposed.
+            previousMode.remove(id);
+            p.setGameMode(temporaryAdventure&&mode==GameType.ADVENTURE?GameType.SURVIVAL:mode);
+        }else restoreMode(p);
+        s.reset();state(p,status);
     }
     private void restoreMode(ServerPlayer p) {
         var prior=previousMode.remove(p.getUUID());
@@ -453,12 +489,8 @@ public final class SayIt implements ModInitializer {
                 p.setGameMode(GameType.ADVENTURE);
                 state(p,"countdown/"+s.target);title(p,"§e§l3");
             }}
-            case "stop" -> {if(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING){
-                closeMove(p.getUUID());
-                jobs.remove(p.getUUID());pending.remove(p.getUUID());
-                restoreMode(p);
-                restartPrompts.remove(p.getUUID());
-                s.reset();state(p,"welcome");
+            case "stop" -> {if(s.running()||s.stage==Session.Stage.COUNTDOWN||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING){
+                endSession(p,s,"welcome");
             }}
             default -> s.change(key);
         }
