@@ -297,20 +297,21 @@ final class Microphone {
                                         if(!raw.isBlank())lastPartial=raw;
                                     }
                                     boolean valid=voiceMs>=50&&strongMs>=40;
+                                    boolean quietSoil=!valid&&assistUsable&&LiveShortDecision.quietSoil(voiceMs,strongMs,spanMs);
                                     boolean shortHint=lastPartial.isBlank()||lastPartial.strip().matches("[가-힣]");
-                                    if(result==null&&quietMs>=(!valid?120:spanMs<=900&&shortHint?220:320))
+                                    if(result==null&&quietMs>=(!valid&&!quietSoil?120:spanMs<=900&&shortHint?220:320))
                                         result=speech.finish();
                                     complete=result!=null;
                                     if(complete){
                                         raw=readText(result,"text");
-                                        if(valid && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
+                                        if((valid||quietSoil) && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
                                             Names activeDict=liveDictionary;
                                             if(activeDict==null)activeDict=dict;
-                                            restart=Names.restartWord(raw);
-                                            matches=restart?List.of():activeDict.voice(result);
+                                            restart=valid&&Names.restartWord(raw);
+                                            matches=restart||!valid?List.of():activeDict.voice(result);
                                             // 흙 and 흑 are the same audible syllable in isolation.
                                             // The gated final pronunciation is already a canonical dictionary hit.
-                                            boolean exactSoil=raw.strip().equals("흑") && matches.size()==1
+                                            boolean exactSoil=valid && LiveShortDecision.soil(raw) && matches.size()==1
                                                 && matches.getFirst().label().equals("흙");
                                             boolean single=raw.strip().matches("[가-힣]");
                                             // A very brief utterance can be misdecoded as a two/three-syllable
@@ -340,7 +341,7 @@ final class Microphone {
                                                     // inference with the narrow Vosk pass. One bounded task at a
                                                     // time, no queue growth, no inference while idle.
                                                     java.util.concurrent.Future<String> opinion=null;
-                                                    if(assistUsable&&(briefFragment||LiveShortDecision.verify(raw,lastPartial,narrow,!matches.isEmpty(),confidence))
+                                                    if(assistUsable&&(quietSoil||briefFragment||LiveShortDecision.verify(raw,lastPartial,narrow,!matches.isEmpty(),confidence))
                                                             &&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)
                                                         opinion=verifier.submit(()->assist.transcribeSpeech(sound));
                                                     if(liveShort && epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)try{
@@ -363,21 +364,25 @@ final class Microphone {
                                                     }catch(RuntimeException|LinkageError ex){
                                                         assistUsable=false;reportAssistFailure(generation,dispatch,ex);
                                                     }
-                                                    String selected=briefFragment
+                                                    String selected=quietSoil
+                                                        ?LiveShortDecision.selectQuietSoil(raw,narrow,second,independentAvailable)
+                                                        :briefFragment
                                                         ?LiveShortDecision.selectBriefFragment(raw,!matches.isEmpty(),narrow,second,independentAvailable)
                                                         :LiveShortDecision.select(raw,lastPartial,!matches.isEmpty(),confidence,narrow,second,independentAvailable);
                                                     if(independentAvailable&&assistUsable&&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity){
-                                                        boolean rescue=selected.isEmpty()&&LiveShortDecision.weakRecoveryCandidate(raw,confidence,narrow,second);
-                                                        boolean veto=briefFragment&&!selected.isEmpty()&&LiveShortDecision.repeatedShortVeto(raw,narrow,second);
+                                                        boolean rescue=valid&&selected.isEmpty()
+                                                            && ((!LiveShortDecision.soil(second)||matches.isEmpty()) && LiveShortDecision.weakRecoveryCandidate(raw,confidence,narrow,second)
+                                                                || LiveShortDecision.soilRecoveryCandidate(raw,!matches.isEmpty(),narrow,second));
+                                                        boolean veto=valid&&briefFragment&&!selected.isEmpty()&&LiveShortDecision.repeatedShortVeto(raw,narrow,second);
                                                         if(rescue||veto)try{
-                                                            if(second.strip().equals(assist.transcribeTight(sound).strip()))
-                                                                selected=rescue?second.strip():"";
+                                                            if(LiveShortDecision.sameShort(second,assist.transcribeTight(sound)))
+                                                                selected=rescue?VoiceLabDecision.canonical(second.strip()):"";
                                                         }catch(RuntimeException|LinkageError ex){
                                                             assistUsable=false;reportAssistFailure(generation,dispatch,ex);
                                                         }
                                                     }
                                                     if(selected.isEmpty())matches=List.of();
-                                                    else if(!selected.equals(raw)) {
+                                                    else if(!selected.equals(raw)||quietSoil) {
                                                         matches=VoiceLabDecision.match(activeDict,selected);
                                                         if(!matches.isEmpty())raw=selected;
                                                     }

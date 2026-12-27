@@ -642,9 +642,8 @@ public class SayItClientTest implements FabricClientGameTest {
                             || !SpawnDistance.valid(origin.get().getX()+.5,origin.get().getZ()+.5,spawn.getX()+.5,spawn.getZ()+.5)
                             || p.blockPosition().distSqr(spawn)>4)
                             throw new AssertionError("Invalid restart landing: config="+config+" player="+p.blockPosition());
-                        if(p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000
-                            || p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
-                            throw new AssertionError("Restart did not preserve selected settings");
+                        if(p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000)
+                            throw new AssertionError("Relocation prematurely changed items or world time");
                         moved.set(spawn);
                     }
                 });
@@ -658,6 +657,34 @@ public class SayItClientTest implements FabricClientGameTest {
                     throw new AssertionError("New spawn unsafe after chunk render: spawn="+spawn+" player="+p.blockPosition()
                         +" floor="+p.level().getBlockState(spawn.below())+" feet="+p.level().getBlockState(spawn)
                         +" head="+p.level().getBlockState(spawn.above()));
+            });
+            // Relocation must return to page one, not resume deletion. Attempt
+            // a real inventory deletion while the setup screen is open.
+            context.waitForScreen(ChallengeScreen.class);
+            context.takeScreenshot("sayit-restart-welcome");
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(
+                new Names.Match("다이아몬드",List.of(Names.ITEM+"minecraft:diamond"))))));
+            context.waitTicks(8);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.getInventory().getItem(1).getCount()!=3)
+                    throw new AssertionError("Deletion resumed before confirming new challenge");
+            });
+            pressContaining(context,"게임 시작");
+            pressContaining(context,"모드 설정");
+            // The CI machine may fail to prepare a real microphone/model; both
+            // start labels contain this substring.
+            context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen screen
+                && screen.children().stream().anyMatch(w->w instanceof net.minecraft.client.gui.components.Button b
+                    && b.active && b.getMessage().getString().contains("시작 (3초)")));
+            pressContaining(context,"시작 (3초)");
+            context.waitTicks(75);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL
+                    || p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000
+                    || p.getRespawnConfig()==null || !p.getRespawnConfig().respawnData().pos().equals(moved.get()))
+                    throw new AssertionError("New challenge did not preserve setup and new spawn");
             });
             // Destroy the respawn spot before death. Recovery must not leave the
             // player inside a solid block or use the old remote world spawn.

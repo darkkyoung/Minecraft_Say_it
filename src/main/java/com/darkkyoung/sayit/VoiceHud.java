@@ -132,6 +132,6 @@ final class VoiceHud {
             for(int target:new int[]{HudOptions.MIC,HudOptions.EDIT})
                 drawTarget(g,mc,target,options.box(target,width,height,HudOptions.ICON_W,HudOptions.ICON_H),false);
         }
-        drawTarget(g,mc,HudOptions.METER,options.box(HudOptions.METER,width,height,HudOptions.METER_W,HudOptions.METER_H),false);
+        if(running || mic.mode()==Microphone.Mode.TEST)drawTarget(g,mc,HudOptions.METER,options.box(HudOptions.METER,width,height,HudOptions.METER_W,HudOptions.METER_H),false);
     }
 }
