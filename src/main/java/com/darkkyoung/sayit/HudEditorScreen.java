@@ -139,7 +139,12 @@ final class HudEditorScreen extends Screen {
         var b=box(selected);
         int hx=b.right()-HANDLE/2,hy=b.bottom()-HANDLE/2;
         if(hx>=rx && hx<rx+RW && hy>=ry && hy<ry+rh()){
-            remote=new HudPlacement(hx>=width/2?0:1,remote.vertical(),1,true);
+            // Prefer moving vertically on the same edge, so we don't cover
+            // other HUD elements on the opposite side of the screen.
+            var alternative=new HudPlacement(remote.horizontal(),hy>=height/2?0:1,1,true);
+            if(alternative.box(width,height,RW,rh()).contains(hx,hy))
+                alternative=new HudPlacement(hx>=width/2?0:1,remote.vertical(),1,true);
+            remote=alternative;
             rebuildWidgets();
         }
     }
