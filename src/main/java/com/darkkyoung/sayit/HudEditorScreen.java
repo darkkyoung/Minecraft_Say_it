@@ -16,7 +16,7 @@ final class HudEditorScreen extends Screen {
     private final HudPlacement[] original;
     private final int[] originalColors;
     private final boolean[] originalLegacy,originalVisible;
-    private final boolean originalGuide;
+    private final boolean originalGuide,originalEnabled;
     private final HudPlacement originalRemote;
     private HudPlacement remote;
     private int rx,ry,selected;
@@ -26,7 +26,7 @@ final class HudEditorScreen extends Screen {
     private HudPlacement.Box grabbed;
     HudEditorScreen(Screen parent,HudOptions options,InfoHud hud,VoiceHud voice){
         super(Component.literal("UI 편집"));this.parent=parent;this.options=options;this.hud=hud;this.voice=voice;
-        original=options.placement.clone();originalColors=options.colors.clone();originalLegacy=options.legacy.clone();originalVisible=options.visible.clone();originalGuide=options.guide;remote=options.remote;originalRemote=remote;
+        original=options.placement.clone();originalColors=options.colors.clone();originalLegacy=options.legacy.clone();originalVisible=options.visible.clone();originalGuide=options.guide;originalEnabled=options.enabled;remote=options.remote;originalRemote=remote;
     }
     @Override public boolean isPauseScreen(){return false;}
     private int rh(){return collapsed?CH:RH;}
@@ -62,6 +62,7 @@ final class HudEditorScreen extends Screen {
     private int targetHeight(int i){return i<HudOptions.INFO_COUNT?HudOptions.ITEM_H:i==HudOptions.METER?HudOptions.METER_H:HudOptions.ICON_H;}
     HudPlacement.Box box(int i){return options.box(i,width,height,targetWidth(i),targetHeight(i));}
     int selectedTarget(){return selected;}
+    boolean hudEnabled(){return options.enabled;}
     boolean guideEnabled(){return options.guide;}
     boolean infoVisible(int i){return options.visible[i];}
     int color(int i){return options.colors[i];}
@@ -157,5 +158,5 @@ final class HudEditorScreen extends Screen {
         }
         return super.mouseReleased(e);
     }
-    @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,original.length);System.arraycopy(originalColors,0,options.colors,0,originalColors.length);System.arraycopy(originalLegacy,0,options.legacy,0,originalLegacy.length);System.arraycopy(originalVisible,0,options.visible,0,originalVisible.length);options.guide=originalGuide;options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
+    @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,original.length);System.arraycopy(originalColors,0,options.colors,0,originalColors.length);System.arraycopy(originalLegacy,0,options.legacy,0,originalLegacy.length);System.arraycopy(originalVisible,0,options.visible,0,originalVisible.length);options.guide=originalGuide;options.enabled=originalEnabled;options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
 }

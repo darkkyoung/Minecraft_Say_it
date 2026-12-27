@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class CascadeDrops {
     @Inject(method="spawnDestroyParticles", at=@At("HEAD"), cancellable=true)
     private void sayit$skipParticles(CallbackInfo ci){
-        if(DropScope.active()) ci.cancel();
+        if(DropScope.suppressParticles()) ci.cancel();
     }
 
     // Skip loot calculation before stacks and item entities are created.

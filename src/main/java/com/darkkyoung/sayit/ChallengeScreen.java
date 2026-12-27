@@ -168,7 +168,7 @@ final class ChallengeScreen extends Screen {
             line(g,105,"마이크",WHITE);
             if(draft.target.blocks()){
                 line(g,123,"블록 아이템 드롭",WHITE);
-                line(g,134,"음성 삭제 시 전리품 "+(draft.drops?"생성":"없음"),MINT);
+                line(g,134,(draft.drops?"음성 드랍 15초 후 소멸":"음성 삭제 시 전리품 없음"),MINT);
                 line(g,151,"특수 블록 보호",WHITE);
                 line(g,162,draft.protect?"상자·화로 등 보호":"상자·화로도 삭제 가능",0xffffbe84);
             }else line(g,128,"개인 인벤토리와 장비를 대상으로 합니다.",MINT);

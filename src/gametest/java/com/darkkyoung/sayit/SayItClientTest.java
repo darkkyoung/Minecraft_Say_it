@@ -65,6 +65,7 @@ public class SayItClientTest implements FabricClientGameTest {
         var persistedBefore=context.computeOnClient(c->{
             var loaded=new HudOptions();loaded.load();return loaded.placement.clone();
         });
+        boolean originalEnabled=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).hudEnabled());
         boolean originalGuide=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).guideEnabled());
         boolean originalDate=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).infoVisible(0));
         for(int i=0;i<HudOptions.TARGETS;i++){
@@ -98,16 +99,16 @@ public class SayItClientTest implements FabricClientGameTest {
         context.takeScreenshot("sayit-editor-after-drag");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
         context.takeScreenshot("sayit-ingame-settings-popup");
-        pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
+        pressContaining(context,"전체 UI:");pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.runOnClient(c->{
             var screen=(HudEditorScreen)c.gui.screen();
-            if(screen.guideEnabled()==originalGuide || screen.infoVisible(0)==originalDate)
+            if(screen.hudEnabled()==originalEnabled || screen.guideEnabled()==originalGuide || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Display toggles were not applied to draft");
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<persistedBefore.length;i++)if(!persistedBefore[i].equals(loaded.placement[i]))
                 throw new AssertionError("Opening display settings saved uncommitted position: "+HudOptions.NAMES[i]);
-            if(loaded.guide!=originalGuide || loaded.visible[0]!=originalDate)
+            if(loaded.enabled!=originalEnabled || loaded.guide!=originalGuide || loaded.visible[0]!=originalDate)
                 throw new AssertionError("Opening display settings saved uncommitted display choices");
         });
         context.clickScreenButton("저장");context.waitFor(c->c.gui.screen()==null);
@@ -120,12 +121,12 @@ public class SayItClientTest implements FabricClientGameTest {
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(loaded.placement[i]))
                 throw new AssertionError("HUD placement did not survive file reload: "+HudOptions.NAMES[i]);
             if(loaded.colors[HudOptions.METER]!=5 || screen.color(HudOptions.METER)!=5)throw new AssertionError("Saved palette color did not persist");
-            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
+            if(loaded.enabled==originalEnabled || screen.hudEnabled()==originalEnabled || loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Saved guide setting did not persist");
         });
         context.clickScreenButton("기본값");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
-        pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
+        pressContaining(context,"전체 UI:");pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
         context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
@@ -135,7 +136,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 throw new AssertionError("Cancel changed "+HudOptions.NAMES[i]);
             var loaded=new HudOptions();loaded.load();
             if(loaded.colors[HudOptions.METER]!=5 || screen.color(HudOptions.METER)!=5)throw new AssertionError("Saved palette color did not persist");
-            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
+            if(loaded.enabled==originalEnabled || screen.hudEnabled()==originalEnabled || loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Cancel changed guide setting");
         });
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
@@ -360,9 +361,11 @@ public class SayItClientTest implements FabricClientGameTest {
             // exercising the actual server result popup, without changing player defaults.
             context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
             context.waitForScreen(HudEditorScreen.class);
-            if(!context.computeOnClient(mc->((HudEditorScreen)mc.gui.screen()).guideEnabled())){
+            if(!context.computeOnClient(mc->((HudEditorScreen)mc.gui.screen()).guideEnabled() && ((HudEditorScreen)mc.gui.screen()).hudEnabled())){
                 context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
-                pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
+                if(context.computeOnClient(mc->mc.gui.screen().children().stream().anyMatch(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("전체 UI: OFF"))))pressContaining(context,"전체 UI:");
+                if(context.computeOnClient(mc->mc.gui.screen().children().stream().anyMatch(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("인식·삭제 안내: OFF"))))pressContaining(context,"인식·삭제 안내");
+                context.clickScreenButton("완료");
                 context.waitForScreen(HudEditorScreen.class);
             }
             context.clickScreenButton("저장");context.waitFor(mc->mc.gui.screen()==null);
@@ -584,6 +587,71 @@ public class SayItClientTest implements FabricClientGameTest {
                     if(silent?drops!=0:drops<1) throw new AssertionError("Unexpected torch cascade count "+drops+" silent="+silent);
                 });
             }
+            // Actual voice packet with drops enabled, alongside ordinary vanilla drops.
+            context.runOnClient(mc->{
+                for(String key:List.of("stop","setup","blocks","16","drops-on","clear-off","time-off","confirm"))
+                    ClientPlayNetworking.send(new Request("!"+key));
+            });
+            context.waitTicks(75);
+            var voiceBlock=new AtomicReference<BlockPos>();
+            var ordinaryDrop=new AtomicReference<net.minecraft.world.entity.item.ItemEntity>();
+            var voiceDrop=new AtomicReference<net.minecraft.world.entity.item.ItemEntity>();
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var w=p.level();
+                var pos=p.blockPosition().offset(5,5,0);
+                voiceBlock.set(pos);
+                w.setBlock(pos,Blocks.LAPIS_BLOCK.defaultBlockState(),3);
+                w.setBlock(pos.east(),Blocks.LAPIS_BLOCK.defaultBlockState(),3);
+                w.destroyBlock(pos.east(),true);
+            });
+            context.waitTicks(3);
+            world.getServer().runOnServer(server->{
+                var w=server.getPlayerList().getPlayers().getFirst().level();
+                var pos=voiceBlock.get();
+                var items=w.getEntities((net.minecraft.world.entity.Entity)null,
+                    new net.minecraft.world.phys.AABB(pos).inflate(4),
+                    e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().is(Items.LAPIS_BLOCK));
+                if(items.size()!=1)throw new AssertionError("Expected one ordinary block drop: "+items.size());
+                var item=(net.minecraft.world.entity.item.ItemEntity)items.getFirst();
+                if(DropScope.isVoiceDrop(item))throw new AssertionError("Ordinary drop marked as voice");
+                item.setNoGravity(true);item.setPos(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5);item.setDeltaMovement(0,0,0);
+                ordinaryDrop.set(item);
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(new Names.Match("청금석 블록",List.of("minecraft:lapis_block"))))));
+            context.waitFor(mc->mc.level.getBlockState(voiceBlock.get()).isAir());
+            context.waitTicks(3);
+            world.getServer().runOnServer(server->{
+                var w=server.getPlayerList().getPlayers().getFirst().level();
+                var pos=voiceBlock.get();
+                var items=w.getEntities((net.minecraft.world.entity.Entity)null,
+                    new net.minecraft.world.phys.AABB(pos).inflate(4),
+                    e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().is(Items.LAPIS_BLOCK));
+                if(items.size()!=2)throw new AssertionError("Voice and ordinary drops merged or missing: "+items.size());
+                var item=(net.minecraft.world.entity.item.ItemEntity)items.stream().filter(e->DropScope.isVoiceDrop((net.minecraft.world.entity.item.ItemEntity)e)).findFirst().orElseThrow();
+                int age=((com.darkkyoung.sayit.mixin.VoiceDropAge)item).sayit$getAge();
+                if(age<DropScope.VOICE_DROP_AGE || age>=DropScope.VOICE_DROP_AGE+80 || DropScope.voiceDrop())
+                    throw new AssertionError("Voice drop age or scope incorrect: "+age);
+                item.setNoGravity(true);item.setPos(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5);item.setDeltaMovement(0,0,0);
+                voiceDrop.set(item);
+            });
+            // Do not simulate the expiry: let vanilla tick the entities.
+            context.waitTicks(100);
+            world.getServer().runOnServer(server->{
+                if(voiceDrop.get().isRemoved() || ordinaryDrop.get().isRemoved()
+                        || ordinaryDrop.get().getItem().getCount()!=1)
+                    throw new AssertionError("Early despawn or mixed lifetime merge");
+            });
+            for(int i=0;i<40;i++){
+                context.waitTicks(10);
+                if(voiceDrop.get().isRemoved())break;
+            }
+            world.getServer().runOnServer(server->{
+                if(!voiceDrop.get().isRemoved() || ordinaryDrop.get().isRemoved()
+                        || ordinaryDrop.get().getItem().getCount()!=1)
+                    throw new AssertionError("15 second voice-only expiry failed");
+                System.out.println("SayIt voice drop lifetime passed: ordinary drop retained");
+            });
             for(String mode:List.of("items","both")){
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
@@ -593,7 +661,7 @@ public class SayItClientTest implements FabricClientGameTest {
                     p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));
                 });
                 context.runOnClient(mc->{
-                    for(String key:List.of("stop","setup",mode,"clear-off","time-off","confirm"))
+                    for(String key:List.of("stop","setup",mode,"drops-off","clear-off","time-off","confirm"))
                         ClientPlayNetworking.send(new Request("!"+key));
                 });
                 context.waitTicks(75);

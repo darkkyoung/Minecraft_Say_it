@@ -41,13 +41,14 @@ final class HudOptions {
     final boolean[] legacy=new boolean[INFO_COUNT];
     final boolean[] visible={true,true,true,true};
     final HudPlacement[] placement=DEFAULT.clone();
-    boolean guide=true;
+    boolean enabled=true, guide=true;
     HudPlacement remote=new HudPlacement(1,0.5,1,true);
     private Path file(){return FabricLoader.getInstance().getConfigDir().resolve("sayit-hud.properties");}
     void load(){
         try {
             Path path=file(); if(!Files.exists(path)||Files.size(path)>8192)return;
             var data=new Properties(); try(var reader=Files.newBufferedReader(path)){data.load(reader);}
+            enabled=Boolean.parseBoolean(data.getProperty("enabled","true"));
             guide=Boolean.parseBoolean(data.getProperty("guide","true"));
             for(int i=0;i<visible.length;i++)visible[i]=Boolean.parseBoolean(data.getProperty("show."+i,"true"));
             for(int i=0;i<placement.length;i++)placement[i]=read(data,"place."+i,DEFAULT[i]);
@@ -71,7 +72,7 @@ final class HudOptions {
         try {
             Path path=file(); Files.createDirectories(path.getParent());
             temp=Files.createTempFile(path.getParent(),"sayit-hud-",".tmp");
-            var data=new Properties();data.setProperty("guide",Boolean.toString(guide));data.setProperty("layout.version","2");
+            var data=new Properties();data.setProperty("enabled",Boolean.toString(enabled));data.setProperty("guide",Boolean.toString(guide));data.setProperty("layout.version","2");
             for(int i=0;i<visible.length;i++){
                 data.setProperty("show."+i,Boolean.toString(visible[i]));
                 data.setProperty("legacy."+i,Boolean.toString(legacy[i]));
