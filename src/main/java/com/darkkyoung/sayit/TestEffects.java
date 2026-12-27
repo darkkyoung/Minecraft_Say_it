@@ -16,7 +16,11 @@ final class TestEffects {
     private TestEffects() {}
 
     static int apply(ServerPlayer player,String preset){
-        if(!SayIt.allowed(player)||!PRESETS.contains(preset))return 0;
+        if(!SayIt.allowed(player)){
+            player.sendSystemMessage(Component.literal("월드 소유자 또는 게임 관리자만 사용할 수 있습니다."));
+            return 0;
+        }
+        if(!PRESETS.contains(preset))return 0;
         if(preset.equals("mining")||preset.equals("all"))
             give(player,MobEffects.HASTE,MAX_AMPLIFIER);
         if(preset.equals("combat")||preset.equals("all")){

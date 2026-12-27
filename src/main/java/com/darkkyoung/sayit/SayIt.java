@@ -46,10 +46,11 @@ public final class SayIt implements ModInitializer {
     public void onInitialize() {
         SafeSpawn.register();
         CommandRegistrationCallback.EVENT.register((dispatcher,registryAccess,environment)->{
-            var root=literal("test").requires(source->source.getEntity() instanceof ServerPlayer p&&allowed(p));
+            // 26.4 serializes command predicates and rejects arbitrary lambdas.
+            // Check the player and owner/admin permission at execution instead.
+            var root=literal("test");
             for(String preset:TestEffects.PRESETS)
                 root.then(literal(preset)
-                    .requires(source->source.getEntity() instanceof ServerPlayer p&&allowed(p))
                     .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset)));
             dispatcher.register(root);
         });
