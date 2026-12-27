@@ -77,7 +77,7 @@ final class Names {
         var targets=new TreeMap<String,SortedSet<String>>();
         var spoken=new TreeSet<String>();
         for(var entry:namesById.entrySet()) {
-            String id=entry.getKey(), key=entry.getValue();
+            String key=entry.getValue();
             if(key.isEmpty()) continue;
             if(KOREAN.matcher(key).matches()) spoken.add(key);
             for(String token:labels.get(key).split(" ")) {

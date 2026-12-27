@@ -133,6 +133,24 @@ final class HudEditorScreen extends Screen {
         }
         return true;
     }
-    @Override public boolean mouseReleased(MouseButtonEvent e){if(e.isLeftMouse()&&(moving||grabbed!=null)){moving=false;grabbed=null;return true;}return super.mouseReleased(e);}
+    private void clearHandle(){
+        // A direct drag can land underneath the remote. Keep the next resize
+        // gesture available without forcing the player to collapse the panel.
+        var b=box(selected);
+        int hx=b.right()-HANDLE/2,hy=b.bottom()-HANDLE/2;
+        if(hx>=rx && hx<rx+RW && hy>=ry && hy<ry+rh()){
+            remote=new HudPlacement(hx>=width/2?0:1,remote.vertical(),1,true);
+            rebuildWidgets();
+        }
+    }
+    @Override public boolean mouseReleased(MouseButtonEvent e){
+        if(e.isLeftMouse()&&(moving||grabbed!=null)){
+            boolean targetDrag=grabbed!=null;
+            moving=false;grabbed=null;
+            if(targetDrag)clearHandle();
+            return true;
+        }
+        return super.mouseReleased(e);
+    }
     @Override public void onClose(){if(!saved){System.arraycopy(original,0,options.placement,0,original.length);System.arraycopy(originalColors,0,options.colors,0,originalColors.length);System.arraycopy(originalLegacy,0,options.legacy,0,originalLegacy.length);System.arraycopy(originalVisible,0,options.visible,0,originalVisible.length);options.guide=originalGuide;options.remote=originalRemote;}minecraft.gui.setScreen(parent);}
 }
