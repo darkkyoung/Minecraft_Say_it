@@ -370,7 +370,9 @@ final class Microphone {
                                                         ?LiveShortDecision.selectBriefFragment(raw,!matches.isEmpty(),narrow,second,independentAvailable)
                                                         :LiveShortDecision.select(raw,lastPartial,!matches.isEmpty(),confidence,narrow,second,independentAvailable);
                                                     if(independentAvailable&&assistUsable&&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity){
-                                                        boolean rescue=valid&&selected.isEmpty()&&LiveShortDecision.weakRecoveryCandidate(raw,confidence,narrow,second);
+                                                        boolean rescue=valid&&selected.isEmpty()
+                                                            && ((!LiveShortDecision.soil(second)||matches.isEmpty()) && LiveShortDecision.weakRecoveryCandidate(raw,confidence,narrow,second)
+                                                                || LiveShortDecision.soilRecoveryCandidate(raw,!matches.isEmpty(),narrow,second));
                                                         boolean veto=valid&&briefFragment&&!selected.isEmpty()&&LiveShortDecision.repeatedShortVeto(raw,narrow,second);
                                                         if(rescue||veto)try{
                                                             if(LiveShortDecision.sameShort(second,assist.transcribeTight(sound)))

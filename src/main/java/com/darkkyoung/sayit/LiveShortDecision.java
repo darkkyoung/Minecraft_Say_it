@@ -96,8 +96,16 @@ final class LiveShortDecision {
         return voiceMs>=30 && strongMs>=20 && spanMs<=650;
     }
     static String selectQuietSoil(String raw,ShortLabDecision.Reading narrow,String second,boolean independentAvailable){
+        if(!raw.isBlank() && (!raw.strip().matches("[가-힣]") || (target(raw)&&!soil(raw))))return "";
         return independentAvailable && soil(second)
             && (soil(raw) || (soil(narrow.word()) && narrow.confidence()>=.60))?"흙":"";
+    }
+    // The small grammar can report a confident non-target phonetic neighbor
+    // even for a genuine isolated dirt syllable. Require a second independent
+    // view, never override an actual competing registry match or target.
+    static boolean soilRecoveryCandidate(String raw,boolean matched,ShortLabDecision.Reading narrow,String second){
+        return !matched && (raw.isBlank()||Set.of("국","후","훅","흑").contains(raw.strip()))
+            && soil(second) && (!target(narrow.word())||soil(narrow.word()));
     }
     static boolean sameShort(String first,String second){
         return VoiceLabDecision.canonical(first.strip()).equals(VoiceLabDecision.canonical(second.strip()));

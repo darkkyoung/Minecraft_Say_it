@@ -94,6 +94,14 @@ class LiveShortDecisionTest {
         assertEquals("",LiveShortDecision.selectQuietSoil("흑",heard("흙",1),"돌",true));
         assertEquals("",LiveShortDecision.selectQuietSoil("",heard("돌",1),"흑",true));
         assertEquals("",LiveShortDecision.selectQuietSoil("재시작",heard("재시작",1),"재시작",true));
+        assertEquals("",LiveShortDecision.selectQuietSoil("돌",heard("흙",1),"흑",true));
+        assertTrue(LiveShortDecision.soilRecoveryCandidate("국",false,heard("국",1),"흙"));
+        assertTrue(LiveShortDecision.soilRecoveryCandidate("",false,heard("후",1),"흑"));
+        assertFalse(LiveShortDecision.soilRecoveryCandidate("국",true,heard("국",1),"흙"));
+        assertFalse(LiveShortDecision.soilRecoveryCandidate("돌",false,heard("국",1),"흙"));
+        assertFalse(LiveShortDecision.soilRecoveryCandidate("국",false,heard("돌",1),"흙"));
+        assertFalse(LiveShortDecision.soilRecoveryCandidate("안녕하세요",false,heard("국",1),"흙"));
+
     }
 
     @Test void fasterEndpointOnlyForShortKnownPartial() {
