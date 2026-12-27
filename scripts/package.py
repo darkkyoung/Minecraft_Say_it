@@ -9,7 +9,8 @@ mc, loader, api=[props[k] for k in ("minecraft_version","loader_version","fabric
 mod=props["version"]+"+"+mc
 sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
 build=int(os.environ.get("GITHUB_RUN_NUMBER","1"))
-tag=f"dev-mc{mc}-{build}-{sha[:12]}"
+channel="stable" if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",props["version"]) else "dev"
+tag=f"{channel}-mc{mc}-{build}-{sha[:12]}"
 base=f"https://github.com/{REPO}/releases/download/{tag}/"
 out=Path("release")
 cache=out/"validation-cache"
@@ -82,23 +83,20 @@ if not path.exists():
     path.write_bytes(fetch(url))
 assert hashlib.sha256(path.read_bytes()).hexdigest()=="eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989"
 payload("model",path,url)
-notes=f"""## Say It! · Minecraft Java {mc}
+notes=f"""## Say It! {props['version']} · Minecraft Java {mc}
 
-[**Windows x64 설치 런처 다운로드**]({base}SayIt-Setup.exe)
+[**Windows x64 통합 설치기**](https://github.com/{REPO}/releases/tag/v{props['version']})
 
-설치 런처 0.2.0은 플레이 콘셉트 이미지와 라이트·다크 모드를 지원합니다. 이전 EXE를 쓰고 있다면 화면을 바꾸기 위해 위 EXE를 한 번 받아 교체하세요. 같은 게임 버전에서 업데이트 또는 확인 및 복구를 누르면 기존 월드를 유지하며 공식 런처 프로필 아이콘도 갱신합니다.
-
-공식 런처에서 Java Edition {mc}을 한 번 실행한 뒤 게임과 런처를 닫으세요.
-설치 후 전용 프로필 **Say It! {mc}**에서 새 월드를 여세요.
-접속 팝업에서 [게임 시작] → 모드 소개 → 모드 설정으로 이동하세요. 블록, 아이템, 블록+아이템 중 선택할 수 있습니다. 삭제 범위는 플레이어 중심 정육면체입니다 (기본 16×16×16; 기본 대상 블록+아이템).
-**게임 시작을 확정하면 3초 뒤 초기화 ON이면 모든 소지품과 장비가 삭제되며 마이크가 켜집니다. 초기화 OFF는 소지품을 유지합니다.** 아이템을 포함하면 개인 인벤토리를 열어도 인식합니다. 삭제는 영구적입니다.
-삭제 완료 채팅에는 실제 삭제된 블록·아이템의 정식 이름을 표시합니다. “심층암”과 “심층”은 심층암 광석을 남깁니다. “블록”과 “아몬드”는 단독 삭제 키워드에서 제외합니다.
-드롭 OFF에서 연쇄 드롭을 줄이고, 물을 지울 때 물에 잠긴 계단 등은 보존하며 해초와 다시마도 처리합니다.
-Windows·Linux x64에서는 Hybrid 음성 모델이 기본입니다. 첫 마이크 실행에 약 239 MB 모델을 받으며 기존 모델이 있으면 재사용합니다. 시작 전에 `/sayit mic test`로 인식을 시험할 수 있습니다. Windows x64에서 `/sayit mic model hybrid`를 입력하면 SenseVoice의 단독 '흙' 보조 인식을 삭제 없이 테스트합니다. 첫 실행에 약 239 MB가 내려받아집니다. `/sayit mic model vosk`로 돌아갈 수 있습니다. V로 마이크를 음소거하거나 해제하고, 게임 중 U로 UI 편집을 바로 열고 리모컨에서 표시 설정을 바꿀 수 있습니다. `/sayit`으로 게임 메뉴를 다시 엽니다. 저장한 중요한 월드는 백업하세요.
+공식 런처에서 Minecraft Java {mc}을 한 번 실행한 후 게임과 런처를 종료하세요.
+통합 설치기에서 원하는 버전을 선택하고 설치한 뒤 공식 런처의 **Say It! {mc}** 프로필을 실행하세요. 처음에는 인터넷 연결이 필요합니다.
+**블록 및 시작 시 인벤토리 삭제는 영구적입니다. 새 월드에서 먼저 테스트하세요.**
+음성 인식은 로컬에서 처리하며 지원되는 x64 플랫폼에서는 Hybrid 모델을 첫 월드 입장 시 준비합니다. /sayit mic test 로 삭제 없이 시험하고 V로 마이크를, U로 HUD를 제어하세요.
+멀티플레이는 서버와 클라이언트에 동일 버전의 모드가 필요하고 관리자 권한 제한이 적용됩니다.
+음성 드랍은 동일 틱의 인접 위치·같은 종류/데이터끼리 스택으로 모이며 300틱 후 만료됩니다. 일반 드랍에는 영향이 없습니다.
 
 Fabric Loader {loader} · Fabric API {api} · 빌드 {build} · {sha}
 """
-manifest=dict(schemaVersion=1,channel="dev",minecraftVersion=mc,javaVersion=int(props["java_version"]),
+manifest=dict(schemaVersion=1,channel=channel,minecraftVersion=mc,javaVersion=int(props["java_version"]),
     loaderVersion=loader,fabricApiVersion=api,modVersion=mod,commit=sha,buildNumber=build,tag=tag,notes=notes,files=files)
 (out/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 (out/"release-notes.md").write_text(notes,encoding="utf-8")

@@ -1,0 +1,59 @@
+name: Real Korean KWS lab (experimental)
+on:
+  push:
+    branches: [voice-kws-real]
+    paths:
+      - 'scripts/kws/**'
+      - '.github/workflows/kws-real-lab.yml'
+permissions:
+  contents: read
+jobs:
+  real-speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_DISABLE_XET: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU research dependencies
+        run: |
+          python -m pip install numpy==1.26.4 scipy==1.15.3 scikit-learn==1.6.1 pyarrow==19.0.1 soundfile==0.13.1 vosk==0.3.45 huggingface_hub==0.30.2
+          python -m unittest discover -s scripts/kws -p 'test_*.py' -v
+      - name: Fetch real human speech (CC BY 4.0) and alignment model
+        run: |
+          mkdir -p build/kws/corpus build/kws/model build/kws/reports
+          python - <<'PY'
+          from huggingface_hub import hf_hub_download
+          from pathlib import Path
+          for name in ['test-00000-of-00001.parquet']+[f'train-{i:05d}-of-00006.parquet' for i in range(6)]:
+              path=hf_hub_download(repo_id='kresnik/zeroth_korean',repo_type='dataset',revision='685fe60',filename='data/'+name,local_dir='build/kws/corpus')
+              print(path,Path(path).stat().st_size,flush=True)
+          PY
+          curl -fL --retry 2 --max-time 180 https://alphacephei.com/vosk/models/vosk-model-small-ko-0.22.zip -o build/kws/model/vosk.zip
+          unzip -q build/kws/model/vosk.zip -d build/kws/model
+      - name: Mine transcript-backed clips, fit and evaluate held-out speakers
+        run: |
+          set -o pipefail
+          python scripts/kws/experiment.py --parquet-dir build/kws/corpus/data --vosk build/kws/model/vosk-model-small-ko-0.22 --out build/kws/reports | tee build/kws/reports/run.log
+          test -s build/kws/reports/report.json
+          cat build/kws/reports/report.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-kws-research
+          path: |
+            build/kws/reports/report.json
+            build/kws/reports/coverage.json
+            build/kws/reports/run.log
+            build/kws/reports/research-model.npz
+          if-no-files-found: warn
+          retention-days: 14

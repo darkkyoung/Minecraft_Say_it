@@ -28,7 +28,7 @@ public sealed class Downloads : IDisposable
     {
         http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false });
         http.Timeout = TimeSpan.FromMinutes(5);
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("SayIt-Launcher/0.1.0");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("SayIt-Launcher/1.0.0");
     }
     private async Task<HttpResponseMessage> Get(string url, CancellationToken ct)
     {
@@ -135,12 +135,15 @@ public sealed class ReleaseClient(Downloads downloads)
             var items=doc.RootElement;
             foreach(var item in items.EnumerateArray())
             {
-                if (item.GetProperty("draft").GetBoolean()) continue;
+                if (item.GetProperty("draft").GetBoolean() || item.GetProperty("prerelease").GetBoolean()) continue;
                 var tag=item.GetProperty("tag_name").GetString()!;
-                var match=Regex.Match(tag,@"^dev-mc([0-9.]+)-([0-9]+)-[a-f0-9]{12}$");
+                var match=Regex.Match(tag,@"^stable-mc([0-9.]+)-([0-9]+)-[a-f0-9]{12}$");
                 string mc=match.Groups[1].Value;
                 if (!match.Success || !ReleaseManifest.Stable(mc) || !long.TryParse(match.Groups[2].Value,out var build)) continue;
-                foreach (var a in item.GetProperty("assets").EnumerateArray())
+                var assets=item.GetProperty("assets").EnumerateArray().Where(a=>a.GetProperty("state").GetString()=="uploaded").ToArray();
+                var names=assets.Select(a=>a.GetProperty("name").GetString()).ToHashSet();
+                if(!names.Contains("manifest.json") || !names.Contains($"sayit-{mc}.jar") || !names.Contains("fabric-profile.json") || !names.Contains("SHA256SUMS.txt")) continue;
+                foreach (var a in assets)
                 {
                     if (a.GetProperty("name").GetString()!="manifest.json" || a.GetProperty("state").GetString()!="uploaded") continue;
                     string address=a.GetProperty("browser_download_url").GetString()!;
@@ -162,7 +165,7 @@ public sealed class ReleaseClient(Downloads downloads)
         if (!Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).Equals(entry.Digest))
             throw new IOException("배포 목록 검증에 실패했습니다.");
         var m=ReleaseManifest.Parse(raw);
-        if (m.Tag!=entry.Tag || m.BuildNumber!=entry.Build || m.MinecraftVersion!=entry.Version)
+        if (m.Channel!="stable" || m.Tag!=entry.Tag || m.BuildNumber!=entry.Build || m.MinecraftVersion!=entry.Version)
             throw new IOException("배포 정보가 선택한 게임 버전과 다릅니다.");
         return m;
     }

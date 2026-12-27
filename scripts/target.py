@@ -52,14 +52,16 @@ def choose(mc,loaders,apis):
         raise ValueError("No matching Fabric Loader/API yet. Will retry on the next scheduled run.")
     return max(ls,key=number),max(matches,key=number)
 
-def published(mc):
+def published(mc, mod_version=None):
     for page in range(1,11):
         items=metadata(f"https://api.github.com/repos/{REPO}/releases?per_page=100&page={page}")
         for r in items:
-            if r["draft"] or not r["tag_name"].startswith("dev-mc"+mc+"-"):
+            if r["draft"] or r["prerelease"] or not r["tag_name"].startswith("stable-mc"+mc+"-"):
+                continue
+            if mod_version and r.get("name") != f"Say It! {mod_version} · Minecraft {mc}":
                 continue
             files={a["name"] for a in r["assets"] if a["state"]=="uploaded"}
-            if {"manifest.json",f"sayit-{mc}.jar","SayIt-Setup.exe","fabric-profile.json"} <= files:
+            if {"manifest.json",f"sayit-{mc}.jar","fabric-profile.json","SHA256SUMS.txt"} <= files:
                 return True
         if len(items)<100:
             break
@@ -75,7 +77,7 @@ def main():
     mc=v["id"]
     with open(os.environ["GITHUB_OUTPUT"],"a") as fp:
         print("mc="+mc,file=fp)
-        if mode=="schedule" and published(mc):
+        if mode=="schedule" and published(mc, props["version"]):
             print("skip=true",file=fp)
             print("Already delivered",mc)
             return

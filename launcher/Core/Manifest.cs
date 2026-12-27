@@ -14,7 +14,7 @@ public sealed record ReleaseManifest(int SchemaVersion, string Channel, string M
     public static bool Stable(string mc) => Regex.IsMatch(mc, @"^[0-9]{2,3}\.[0-9]{1,3}(?:\.[0-9]{1,3})?\z");
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     public string VersionId => $"sayit-fabric-{LoaderVersion}-{MinecraftVersion}";
-    public string DisplayVersion => $"{ModVersion} · dev.{BuildNumber} · {Commit[..7]}";
+    public string DisplayVersion => $"{ModVersion} · {Channel}.{BuildNumber} · {Commit[..7]}";
     public static ReleaseManifest Parse(string text)
     {
         var value = JsonSerializer.Deserialize<ReleaseManifest>(text, Json) ?? throw new InvalidDataException("빈 배포 정보입니다.");
@@ -23,12 +23,13 @@ public sealed record ReleaseManifest(int SchemaVersion, string Channel, string M
     }
     public void Validate()
     {
-        if (SchemaVersion != 1 || JavaVersion is < 25 or > 35 || Channel != "dev" || !Stable(MinecraftVersion) ||
+        if (SchemaVersion != 1 || JavaVersion is < 25 or > 35 || Channel is not ("dev" or "stable") || !Stable(MinecraftVersion) ||
             !Regex.IsMatch(LoaderVersion, @"^\d+\.\d+\.\d+\z") ||
             !Regex.IsMatch(FabricApiVersion, @"^\d+\.\d+\.\d+\+" + Regex.Escape(MinecraftVersion) + @"\z") ||
             BuildNumber < 1 || (Commit is null || !Regex.IsMatch(Commit, "^[0-9a-f]{40}$")) ||
             Tag != $"{Channel}-mc{MinecraftVersion}-{BuildNumber}-{Commit[..12]}" ||
-            string.IsNullOrWhiteSpace(ModVersion) || ModVersion.Length > 100 || Notes is null || Notes.Length > 65536)
+            string.IsNullOrWhiteSpace(ModVersion) || ModVersion.Length > 100 ||
+            (Channel == "stable" && !Regex.IsMatch(ModVersion, @"^\d+\.\d+\.\d+\+" + Regex.Escape(MinecraftVersion) + @"\z")) || Notes is null || Notes.Length > 65536)
             throw new InvalidDataException("지원하지 않거나 손상된 배포 정보입니다. 런처 업데이트가 필요할 수 있습니다.");
         if (Files is null || Files.Length is < 5 or > 100 || Files.Count(x => x.Role == "model") != 1 ||
             Files.Count(x => x.Role == "sayit") != 1 || Files.Count(x => x.Role == "fabricApi") != 1 ||

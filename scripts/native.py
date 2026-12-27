@@ -1,8 +1,8 @@
 """Test the actual nested voice dependency against the selected Minecraft runtime libraries."""
 from pathlib import Path
-import json,hashlib,os,subprocess,zipfile,shutil
+import json,hashlib,os,subprocess,zipfile,shutil,sys
 from target import fetch,metadata,release
-folder=Path("release")
+folder=Path(sys.argv[1] if len(sys.argv)>1 else "release")
 m=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
 mc=m["minecraftVersion"]
 profile=release(metadata("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"),mc)

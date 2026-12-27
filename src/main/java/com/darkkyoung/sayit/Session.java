@@ -2,15 +2,17 @@ package com.darkkyoung.sayit;
 
 /** Per-player, per-connection challenge state. No world reset; optional player inventory clear at confirmed start. */
 final class Session {
-    enum Stage { WELCOME, SETUP, COUNTDOWN, RUNNING }
+    enum Stage { WELCOME, SETUP, COUNTDOWN, RUNNING, RELOCATING, RECOVERING }
     enum Target {
         BLOCKS, ITEMS, BOTH;
         boolean blocks(){return this!=ITEMS;}
         boolean items(){return this!=BLOCKS;}
     }
+    final RequestBudget eraseBudget=new RequestBudget(12,4);
     Target target=Target.BOTH;
     Stage stage=Stage.WELCOME;
     int size=16, remaining;
+    net.minecraft.world.level.storage.LevelData.RespawnData anchor;
     boolean hold=false, drops=false, protect=false, clearInventory=true, resetTime=true;
     boolean running() { return stage==Stage.RUNNING; }
     boolean setup() { return stage==Stage.SETUP; }
@@ -44,5 +46,8 @@ final class Session {
         if (--remaining>0) return false;
         stage=Stage.RUNNING; return true;
     }
-    void reset() { stage=Stage.WELCOME; remaining=0; }
+    boolean beginRestart(){ if(!running()) return false; stage=Stage.RELOCATING; remaining=60; return true; }
+    void finishRestart(){stage=Stage.WELCOME;remaining=0;}
+    void resume(){stage=Stage.RUNNING;remaining=0;}
+    void reset() { stage=Stage.WELCOME; remaining=0; anchor=null; }
 }

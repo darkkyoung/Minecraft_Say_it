@@ -10,6 +10,7 @@ import org.vosk.*;
 final class KoreanSpeech implements AutoCloseable {
     private final Model model;
     private final Pointer decoder;
+    private Pointer shortDecoder;
     private final Function result, partial, finish;
 
     KoreanSpeech(Path config,Set<String> names) throws Exception { this(config,names,Set.of()); }
@@ -38,7 +39,7 @@ final class KoreanSpeech implements AutoCloseable {
             for(String fragment:fragments) if(inModel.test(fragment)) vocabulary.add(fragment);
             if (vocabulary.isEmpty()) throw new IOException("한국어 블록 사전이 비어 있습니다.");
             // Give normal conversation and confusable non-commands paths in the decoder grammar.
-            for (var word:List.of("삭제","안녕하세요","여기","저기","좋아","뭐야","아니","맞아","그래",
+            for (var word:List.of("재시작","삭제","안녕하세요","여기","저기","좋아","뭐야","아니","맞아","그래",
                     "지금","네","어","음","있다","있어","있네","없네","없다","없는데","찾았다","보여",
                     "보이네","많네","많아","너무","별로","돌아","돌아서","가자","철수","철학","처리"))
                 add(vocabulary,inModel,word);
@@ -111,5 +112,38 @@ final class KoreanSpeech implements AutoCloseable {
     String finish() { return finish.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     String partial() { return partial.invokePointer(new Object[]{decoder}).getString(0,"UTF-8"); }
     void reset() { LibVosk.vosk_recognizer_reset(decoder); }
-    @Override public void close() { LibVosk.vosk_recognizer_free(decoder); model.close(); }
+    /** Short decoder: shares the acoustic Model between diagnostic and guarded live recognition. */
+    void prepareShortLab() throws IOException {
+        if(shortDecoder!=null)return;
+        var library=NativeLibrary.getInstance(Platform.isWindows()?"libvosk":"vosk",
+                Collections.singletonMap(Library.OPTION_CLASSLOADER,LibVosk.class.getClassLoader()));
+        var find=library.getFunction("vosk_model_find_word");
+        var grammar=new TreeSet<String>();
+        for(String word:ShortLabDecision.VOCABULARY)
+            if(find.invokeInt(new Object[]{model.getPointer(),utf8(word)})>=0)grammar.add(word);
+        if(grammar.isEmpty())throw new IOException("단음절 테스트 사전 없음");
+        shortDecoder=library.getFunction("vosk_recognizer_new_grm").invokePointer(
+                new Object[]{model.getPointer(),16000f,utf8(new Gson().toJson(grammar))});
+        if(shortDecoder==null)throw new IOException("단음절 테스트 초기화 실패");
+        LibVosk.vosk_recognizer_set_words(shortDecoder,true);
+    }
+
+    String shortLab(float[] clip) {
+        if(shortDecoder==null)throw new IllegalStateException("short lab not ready");
+        byte[] pcm=new byte[(clip.length+4800)*2];
+        for(int i=0;i<clip.length;i++){
+            int sample=Math.max(-32768,Math.min(32767,Math.round(clip[i]*32768f)));
+            pcm[i*2]=(byte)sample;
+            pcm[i*2+1]=(byte)(sample>>8);
+        }
+        LibVosk.vosk_recognizer_reset(shortDecoder);
+        try{
+            boolean complete=LibVosk.vosk_recognizer_accept_waveform(shortDecoder,pcm,pcm.length);
+            return (complete?result:finish).invokePointer(new Object[]{shortDecoder}).getString(0,"UTF-8");
+        }finally{LibVosk.vosk_recognizer_reset(shortDecoder);}
+    }
+    @Override public void close() {
+        if(shortDecoder!=null)LibVosk.vosk_recognizer_free(shortDecoder);
+        LibVosk.vosk_recognizer_free(decoder); model.close();
+    }
 }

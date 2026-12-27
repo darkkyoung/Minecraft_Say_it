@@ -10,3 +10,4 @@ release/
 publish/
 .vs/
 .idea/
+*.iml

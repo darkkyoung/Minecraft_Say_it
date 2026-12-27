@@ -15,7 +15,7 @@ public partial class MainWindow
         try
         {
             Versions.Items.Add(new ReleaseClient.Candidate("26.4", 4, "", "", ""));
-            Versions.Items.Add(new ReleaseClient.Candidate("26.3", 2, "", "", ""));
+            Versions.Items.Add(new ReleaseClient.Candidate("26.4.1", 2, "", "", ""));
             Versions.SelectedIndex = 0;
             Ensure(Install.IsEnabled && Target.Text.Contains("SayIt_26.4"), "Version selection");
             Ensure(HeroArt.ImageSource is BitmapSource { PixelWidth: >= 1000 }, "Embedded hero image");
@@ -40,7 +40,7 @@ public partial class MainWindow
                 is System.Windows.Controls.Primitives.Popup { IsOpen: true }, "Version popup open");
             Versions.IsDropDownOpen = false;
             Versions.SelectedIndex = 1;
-            Ensure(Target.Text.Contains("SayIt_26.3"), "Version changed");
+            Ensure(Target.Text.Contains("SayIt_26.4.1"), "Version changed");
             Location.IsExpanded = true;
             var validRoot = Root.Text;
             Root.Text = "relative";

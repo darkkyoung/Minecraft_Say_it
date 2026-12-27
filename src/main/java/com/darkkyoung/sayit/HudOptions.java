@@ -32,16 +32,23 @@ final class HudOptions {
         return placement[i].box(width,height,baseW,baseH);
     }
     void setPlacement(int i,HudPlacement value){placement[i]=value;if(i<legacy.length)legacy[i]=false;}
+    static final String[] COLOR_NAMES={"빨강","주황","노랑","연두","초록","하늘","파랑","보라","핑크","흰색","검정"};
+    static final int[] PALETTE={0xffff5555,0xffff9933,0xffffdc44,0xffadf35b,0xff42d875,0xff75d8ff,0xff5385ff,0xffb480ff,0xffff87c5,0xffffffff,0xff000000};
+    final int[] colors={-1,-1,-1,-1,-1,-1,-1};
+    void setColor(int target,int index){colors[target]=index>=0&&index<PALETTE.length?index:-1;}
+    int foreground(int target,int fallback){return colors[target]<0?fallback:PALETTE[colors[target]];}
+    int background(int target,int fallback){return colors[target]==10?0xc0d9d9d9:fallback;}
     final boolean[] legacy=new boolean[INFO_COUNT];
     final boolean[] visible={true,true,true,true};
     final HudPlacement[] placement=DEFAULT.clone();
-    boolean guide=true;
+    boolean enabled=true, guide=true;
     HudPlacement remote=new HudPlacement(1,0.5,1,true);
     private Path file(){return FabricLoader.getInstance().getConfigDir().resolve("sayit-hud.properties");}
     void load(){
         try {
             Path path=file(); if(!Files.exists(path)||Files.size(path)>8192)return;
             var data=new Properties(); try(var reader=Files.newBufferedReader(path)){data.load(reader);}
+            enabled=Boolean.parseBoolean(data.getProperty("enabled","true"));
             guide=Boolean.parseBoolean(data.getProperty("guide","true"));
             for(int i=0;i<visible.length;i++)visible[i]=Boolean.parseBoolean(data.getProperty("show."+i,"true"));
             for(int i=0;i<placement.length;i++)placement[i]=read(data,"place."+i,DEFAULT[i]);
@@ -49,6 +56,7 @@ final class HudOptions {
             for(int i=0;i<INFO_COUNT;i++)legacy[i]=!placement[i].equals(DEFAULT[i]) &&
                     (oldFormat || Boolean.parseBoolean(data.getProperty("legacy."+i,"false")));
             remote=read(data,"remote",remote);
+            for(int i=0;i<TARGETS;i++)try{setColor(i,Integer.parseInt(data.getProperty("color."+i,"-1")));}catch(NumberFormatException ignored){setColor(i,-1);}
         } catch(IOException | IllegalArgumentException | SecurityException e){
             org.slf4j.LoggerFactory.getLogger("SayIt").warn("Could not load HUD preferences",e);
         }
@@ -64,13 +72,14 @@ final class HudOptions {
         try {
             Path path=file(); Files.createDirectories(path.getParent());
             temp=Files.createTempFile(path.getParent(),"sayit-hud-",".tmp");
-            var data=new Properties();data.setProperty("guide",Boolean.toString(guide));data.setProperty("layout.version","2");
+            var data=new Properties();data.setProperty("enabled",Boolean.toString(enabled));data.setProperty("guide",Boolean.toString(guide));data.setProperty("layout.version","2");
             for(int i=0;i<visible.length;i++){
                 data.setProperty("show."+i,Boolean.toString(visible[i]));
                 data.setProperty("legacy."+i,Boolean.toString(legacy[i]));
             }
             for(int i=0;i<placement.length;i++)write(data,"place."+i,placement[i]);
             write(data,"remote",remote);
+            for(int i=0;i<TARGETS;i++)data.setProperty("color."+i,Integer.toString(colors[i]));
             try(var writer=Files.newBufferedWriter(temp)){data.store(writer,"Say It HUD");}
             try{Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
             catch(java.nio.file.AtomicMoveNotSupportedException e){Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING);}

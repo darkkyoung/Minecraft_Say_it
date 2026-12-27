@@ -36,6 +36,7 @@ if (args.Length>0 && args[0]=="--online") {
     var list=await client.ListAsync();
     var current=await client.Fetch(list.First(e=>e.Version==args[1]));
     Console.WriteLine(current.DisplayVersion);
+    if(args.Length>3) Check(current.ModVersion==args[3]+"+"+args[1],"expected public release version");
     if (args.Length>2 && args[2]=="--install") {
         string scratch=Directory.CreateTempSubdirectory("SayIt-Online-").FullName;
         try {
@@ -45,6 +46,82 @@ if (args.Length>0 && args[0]=="--online") {
             Console.WriteLine("Online release verified including all real downloads");
         } finally { Directory.Delete(scratch,true); }
     }
+    return;
+}
+
+if (args.Length>1 && args[0]=="--catalog-install") {
+    var bundles=args.Skip(1).Select(x=>Path.GetFullPath(x)).Select(folderPath=>(folderPath,m:ReleaseManifest.Parse(File.ReadAllText(Path.Combine(folderPath,"manifest.json"))))).ToArray();
+    Check(bundles.All(b=>b.m.Channel=="stable"),"stable catalog only");
+    Check(bundles.Select(b=>b.m.MinecraftVersion).Distinct().Count()==bundles.Length,"distinct versions");
+    var paths=new Dictionary<string,string>();
+    var releases=new List<object>();
+    foreach(var (folder,manifest) in bundles) {
+        var manifestPath=Path.Combine(folder,"manifest.json");
+        var url=$"https://github.com/{ReleaseManifest.Repository}/releases/download/{manifest.Tag}/manifest.json";
+        paths[url]=manifestPath;
+        for(int i=0;i<manifest.Files.Length;i++) {
+            var f=manifest.Files[i];
+            var payload=Path.Combine(folder,"validation-cache",$"payload-{i}.bin");
+            Installation.ValidatePayload(payload,f,manifest);
+            if(paths.TryGetValue(f.Url,out var existing)) Check(Downloads.Hash(existing)==Downloads.Hash(payload),"shared dependency identical");
+            paths[f.Url]=payload;
+        }
+        var assets=new[]{
+            new {name="manifest.json",state="uploaded",browser_download_url=url,digest="sha256:"+Downloads.Hash(manifestPath)},
+            new {name=$"sayit-{manifest.MinecraftVersion}.jar",state="uploaded",browser_download_url="",digest=""},
+            new {name="fabric-profile.json",state="uploaded",browser_download_url="",digest=""},
+            new {name="SHA256SUMS.txt",state="uploaded",browser_download_url="",digest=""}
+        };
+        releases.Add(new {draft=false,prerelease=false,tag_name=manifest.Tag,assets});
+        releases.Add(new {draft=true,prerelease=false,tag_name=$"stable-mc{manifest.MinecraftVersion}-{manifest.BuildNumber+100}-{manifest.Commit[..12]}",assets});
+        releases.Add(new {draft=false,prerelease=true,tag_name=$"stable-mc{manifest.MinecraftVersion}-{manifest.BuildNumber+200}-{manifest.Commit[..12]}",assets});
+        releases.Add(new {draft=false,prerelease=false,tag_name=$"dev-mc{manifest.MinecraftVersion}-{manifest.BuildNumber+300}-{manifest.Commit[..12]}",assets});
+        releases.Add(new {draft=false,prerelease=false,tag_name=$"stable-mc{manifest.MinecraftVersion}-{manifest.BuildNumber+400}-{manifest.Commit[..12]}",assets=assets.Take(1).ToArray()});
+    }
+    string catalogRoot=Directory.CreateTempSubdirectory("SayIt-catalog-").FullName;
+    try {
+        string catalog=Path.Combine(catalogRoot,"catalog.json");
+        File.WriteAllText(catalog,JsonSerializer.Serialize(releases));
+        paths[$"https://api.github.com/repos/{ReleaseManifest.Repository}/releases?per_page=30&page=1"]=catalog;
+        using var downloads=new Downloads(new PayloadSource(paths));
+        var client=new ReleaseClient(downloads);
+        var list=await client.ListAsync();
+        Check(list.Count==bundles.Length,"one complete stable choice per target");
+        foreach(var b in bundles) Prepare(catalogRoot,b.m);
+        var p=Path.Combine(catalogRoot,"launcher_profiles.json");
+        var store=Path.Combine(catalogRoot,"launcher_profiles_microsoft_store.json");
+        File.Copy(p,store);
+        var installs=new List<(Installation inst,ReleaseManifest manifest,string world)>();
+        foreach(var b in bundles) {
+            var entry=list.Single(x=>x.Version==b.m.MinecraftVersion);
+            Check(entry.Tag==b.m.Tag,"ignore draft, prerelease, legacy, incomplete releases");
+            var manifest=await client.Fetch(entry);
+            var inst=new Installation(catalogRoot,manifest.MinecraftVersion);
+            await new Installer(downloads,()=>{}).Install(inst,manifest);
+            Check(inst.Healthy(manifest),"fresh selected version installed");
+            var world=Path.Combine(inst.Instance,"saves","keep.dat");
+            File.WriteAllText(world,manifest.MinecraftVersion);
+            installs.Add((inst,manifest,world));
+        }
+        foreach(var (inst,manifest,world) in installs) {
+            // An installed dev record is still readable by the stable launcher.
+            var legacyTag=$"dev-mc{manifest.MinecraftVersion}-{manifest.BuildNumber-1}-{manifest.Commit[..12]}";
+            var legacy=manifest with {Channel="dev",BuildNumber=manifest.BuildNumber-1,Tag=legacyTag,
+                Files=manifest.Files.Select(f=>f with {Url=f.Url.Replace(manifest.Tag,legacyTag,StringComparison.Ordinal)}).ToArray()};
+            File.WriteAllText(inst.StatePath,inst.StateJson(legacy));
+            Check(inst.Installed()!.Channel=="dev","legacy state accepted");
+            await new Installer(downloads,()=>{}).Install(inst,manifest);
+            Check(inst.Healthy(manifest)&&File.ReadAllText(world)==manifest.MinecraftVersion,"upgrade preserves world");
+        }
+        foreach(var profile in new[]{p,store}){
+            var profiles=JsonNode.Parse(File.ReadAllText(profile))!["profiles"]!;
+            Check(profiles["other"]!["name"]!.ToString()=="기존 월드","other profile preserved");
+            foreach(var (inst,manifest,world) in installs)
+                Check(profiles[inst.ProfileKey]!["gameDir"]!.ToString()==inst.Instance && profiles[inst.ProfileKey]!["lastVersionId"]!.ToString()==manifest.VersionId,"version profile points to correct instance");
+        }
+        Check(installs.All(x=>x.inst.Healthy(x.manifest)),"both remain healthy");
+        Console.WriteLine("PASS single stable catalog, fresh installs, legacy migration, independent versions, and both launcher profiles: "+string.Join(", ",list.Select(x=>x.Version)));
+    } finally { Directory.Delete(catalogRoot,true); }
     return;
 }
 

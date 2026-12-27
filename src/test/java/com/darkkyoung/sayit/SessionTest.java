@@ -11,6 +11,20 @@ class SessionTest {
    var other=new Session();assertFalse(other.running());assertEquals(16,other.size);assertFalse(other.protect);
    s.reset();assertFalse(s.running());
  }
+ @Test void restartRetainsSettings(){
+   var s=new Session();s.stage=Session.Stage.SETUP;
+   assertTrue(s.change("clear-off"));assertTrue(s.change("time-off"));assertTrue(s.change("hold"));assertTrue(s.change("32"));
+   assertTrue(s.confirm());for(int i=0;i<60;i++)s.tick();
+   assertTrue(s.beginRestart());assertFalse(s.running());assertFalse(s.beginRestart());assertEquals(60,s.remaining);
+   assertFalse(s.change("items"));s.resume();assertTrue(s.running());assertEquals(0,s.remaining);
+   // A successful move has a different result than cancellation or failure.
+   assertTrue(s.beginRestart());s.finishRestart();
+   assertEquals(Session.Stage.WELCOME,s.stage);assertFalse(s.running());assertEquals(0,s.remaining);
+   assertFalse(s.confirm());assertFalse(s.tick());assertFalse(s.change("items"));
+   assertFalse(s.clearInventory);assertFalse(s.resetTime);assertTrue(s.hold);assertEquals(32,s.size);
+   s.stage=Session.Stage.SETUP;assertTrue(s.confirm());for(int i=0;i<59;i++)assertFalse(s.tick());
+   assertTrue(s.tick());assertTrue(s.running());
+ }
  @Test void modes(){
    var s=new Session();
    assertEquals(Session.Target.BOTH,s.target);
