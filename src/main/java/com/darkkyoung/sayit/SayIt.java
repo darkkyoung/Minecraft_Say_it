@@ -124,7 +124,7 @@ public final class SayIt implements ModInitializer {
         Session s=permit(p);
         if (s==null || !s.target.blocks()) return;
         Block block=resolve(key,s.protect);
-        if (block!=null) start(p,s,List.of(new Group("",Set.of(block),Set.of())));
+        if (block!=null) start(p,s,List.of(new Group("",Set.of(block),Set.of())),false);
     }
 
     private void submitVoice(ServerPlayer p,List<Names.Match> matches) {
@@ -149,7 +149,7 @@ public final class SayIt implements ModInitializer {
             if (!items.isEmpty() || !blocks.isEmpty()) groups.add(new Group(match.label(),blocks,removedItems));
         }
         if (groups.stream().anyMatch(g->!g.removedItems().isEmpty())) p.inventoryMenu.broadcastChanges();
-        if (!groups.isEmpty()) start(p,s,groups);
+        if (!groups.isEmpty()) start(p,s,groups,true);
     }
 
     private static Set<Item> eraseItems(ServerPlayer p,Set<Item> items){
@@ -201,12 +201,12 @@ public final class SayIt implements ModInitializer {
         }
     }
 
-    private void start(ServerPlayer p,Session s,List<Group> groups) {
+    private void start(ServerPlayer p,Session s,List<Group> groups,boolean voice) {
         var blocks=new HashSet<Block>();
         for (var group:groups) blocks.addAll(group.blocks);
         if(blocks.isEmpty()){report(p,groups,Set.of());return;}
         UUID user=p.getUUID();
-        var job=new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect),groups);
+        var job=new Job(new Sweep(p.level(),p.blockPosition(),blocks,p,s.size,s.drops,s.protect,voice),groups);
         if(jobs.containsKey(user)) pending.computeIfAbsent(user,k->new ArrayDeque<>()).addLast(job);
         else jobs.put(user,job);
     }
@@ -376,6 +376,7 @@ public final class SayIt implements ModInitializer {
             else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
         tickMove(server);
+        if(jobs.isEmpty())return;
         long end=System.nanoTime()+4_000_000L;
         for (var entry:List.copyOf(jobs.entrySet())) {
             var job=entry.getValue();
