@@ -9,12 +9,17 @@ import com.google.gson.JsonParser;
 
 /** One worker owns the native decoder and capture line. Stale callbacks cannot change a later world. */
 final class Microphone {
-    enum Mode { OFF, TEST, LIVE }
+    enum Mode { OFF, PREPARE, TEST, LIVE }
     private final AtomicLong epoch=new AtomicLong();
     private volatile TargetDataLine active;
     private volatile boolean paused, muted;
     private volatile long discontinuity;
-    private Mode mode=Mode.OFF;
+    private volatile Mode mode=Mode.OFF;
+    private final Object activation=new Object();
+    // Model readiness precedes microphone activation. No audio device is opened during PREPARE.
+    private volatile boolean prepared;
+    private volatile Names liveDictionary;
+    private volatile boolean preparationFailed;
     private boolean ready, assisted, preparingAssist, lab, shortLab;
     private Thread worker;
     private float level;
@@ -36,8 +41,29 @@ final class Microphone {
         if(muted!=state){muted=state; discontinuity++; clearVisual();}
     }
     boolean ready() { return ready; }
+    boolean prepared() { return prepared; }
+    boolean preparationFailed() { return preparationFailed; }
+    void dictionaryFailure() { stop();preparationFailed=true; }
+    String preparationStatus() {
+        if(preparationFailed)return "음성 모델 오류 · 마이크 없이 시작 가능";
+        if(prepared)return assisted?"음성 인식 준비 완료":"음성 인식 준비 완료 · Vosk";
+        return preparingLabel();
+    }
+    void prepareLive(Path config,Names grammar,boolean wantAssist,Consumer<Runnable> dispatch,
+                     Consumer<List<Names.Match>> submit) {
+        startInternal(Mode.PREPARE,config,grammar,wantAssist,false,false,dispatch,submit);
+    }
+    boolean activateLive(Names dictionary) {
+        if(mode!=Mode.PREPARE && mode!=Mode.LIVE)return false;
+        liveDictionary=dictionary;
+        synchronized(activation) {
+            mode=Mode.LIVE;
+            activation.notifyAll();
+        }
+        return true;
+    }
     String testLabel() { return shortLab?"단음절 테스트":lab && assisted?"Lab 테스트":assisted?"Hybrid 테스트":"Vosk 테스트"; }
-    String preparingLabel() { return preparingAssist?"음성 모델 준비 중":"준비 중"; }
+    String preparingLabel() { return prepared?"마이크 연결 중":preparingAssist?"음성 모델 준비 중":"준비 중"; }
     String listeningLabel() { return "듣는 중"; }
     private void clearVisual() { level=0; transcript=""; finalized=false; rejected=false; frameAt=0; transcriptAt=0; }
     private void showFrame(float input,String raw,boolean complete,boolean accepted) {
@@ -57,6 +83,8 @@ final class Microphone {
     void stop() {
         epoch.incrementAndGet();
         mode=Mode.OFF;
+        synchronized(activation){activation.notifyAll();}
+        prepared=false; preparationFailed=false; liveDictionary=null;
         muted=false;
         ready=false; assisted=false; preparingAssist=false; lab=false; shortLab=false;
         clearVisual(); error=""; errorAt=0;
@@ -106,6 +134,7 @@ final class Microphone {
         stop();
         if (choice==Mode.OFF) return;
         mode=choice;
+        liveDictionary=dict;
         final boolean experimental=choice==Mode.TEST && candidate && wantAssist;
         lab=experimental;
         final boolean narrowTest=choice==Mode.TEST && shortCandidate;
@@ -118,8 +147,10 @@ final class Microphone {
                 if (previous!=null) previous.join();
                 if (epoch.get()!=generation) return;
                 try (var speech=new KoreanSpeech(config,dict.words(),dict.fragments());
-                     var assist=wantAssist?openAssist(config,generation,dispatch):null) {
-                    boolean adaptive=choice==Mode.LIVE||(choice==Mode.TEST&&!experimental&&!narrowTest);
+                     var assist=wantAssist?openAssist(config,generation,dispatch):null;
+                     var verifier=assist==null?null:java.util.concurrent.Executors.newSingleThreadExecutor(
+                         Thread.ofPlatform().daemon().name("SayIt-short-verifier").factory())) {
+                    boolean adaptive=choice==Mode.PREPARE||choice==Mode.LIVE||(choice==Mode.TEST&&!experimental&&!narrowTest);
                     boolean liveShort=adaptive;
                     if(narrowTest) speech.prepareShortLab();
                     else if(liveShort) {
@@ -130,6 +161,26 @@ final class Microphone {
                         }
                     }
                     if (epoch.get()!=generation) return;
+                    // Run a tiny discarded silence warm-up before exposing readiness.
+                    // Allocates native decoder buffers without opening/recording the physical microphone.
+                    if(choice==Mode.PREPARE){
+                        var silence=new byte[3200];
+                        speech.accept(silence,silence.length);speech.finish();speech.reset();
+                        if(liveShort)speech.shortLab(new float[1600]);
+                        if(assist!=null)try{assist.transcribeSpeech(new float[3200]);}
+                        catch(RuntimeException|LinkageError ex){
+                            org.slf4j.LoggerFactory.getLogger("SayIt").debug("Optional silence warm-up failed",ex);
+                        }
+                    }
+                    dispatch.accept(()->{
+                        if(epoch.get()==generation){prepared=true;assisted=assist!=null;preparingAssist=false;}
+                    });
+                    synchronized(activation){
+                        while(epoch.get()==generation && mode==Mode.PREPARE) activation.wait();
+                    }
+                    if(epoch.get()!=generation)return;
+                    var requested=liveDictionary;
+                    if(requested!=null)requested.words();
                     var fmt=new AudioFormat(16000,16,1,true,false);
                     try (var line=AudioSystem.getTargetDataLine(fmt)) {
                         line.open(fmt,5120);
@@ -152,9 +203,9 @@ final class Microphone {
                         int[] histogram=new int[48], history=new int[100];
                         int historyCount=0, historyCursor=0, onsetRun=0, voiceMs=0, strongMs=0, spanMs=0, quietMs=0;
                         boolean gateActive=false, overflow=false;
-                        float onset=0, release=0, baseAtOnset=0;
-                        byte[] pre=new byte[120*32], first=new byte[120*32+1280],
-                            captured=new byte[(120+760+320+80)*32];
+                        float onset=0, release=0;
+                        byte[] pre=new byte[160*32], first=new byte[160*32+1280],
+                            captured=new byte[(160+900+320+80)*32];
                         int preSize=0,capturedSize=0;
                         while (epoch.get()==generation && line.isOpen()) {
                             long beforeRead=discontinuity;
@@ -186,32 +237,33 @@ final class Microphone {
                                     int size=Math.min(320,n-offset),ms=size/32;
                                     if(ms<=0)continue;
                                     float sample=AudioMeter.level(frame,offset,size);
-                                    int bin=Math.min(47,Math.max(0,(int)(sample*47)));
-                                    if(historyCount==100)histogram[history[historyCursor]]--;
-                                    else historyCount++;
-                                    history[historyCursor]=bin;histogram[bin]++;
-                                    historyCursor=(historyCursor+1)%100;
-                                    int rank=(historyCount-1)/3,total=0;
-                                    float floor=0;
-                                    for(int i=0;i<48;i++){
-                                        total+=histogram[i];
-                                        if(total>rank){floor=i/47f;break;}
-                                    }
                                     if(!gateActive){
+                                        // Learn only from pre-onset input, not the speech itself.
+                                        // A loud previous word must not raise the next word's trigger.
+                                        int bin=Math.min(47,Math.max(0,(int)(sample*47)));
+                                        if(historyCount==100)histogram[history[historyCursor]]--;
+                                        else historyCount++;
+                                        history[historyCursor]=bin;histogram[bin]++;
+                                        historyCursor=(historyCursor+1)%100;
+                                        int rank=(historyCount-1)/3,total=0;
+                                        float floor=0;
+                                        for(int i=0;i<48;i++){
+                                            total+=histogram[i];
+                                            if(total>rank){floor=i/47f;break;}
+                                        }
                                         float base=historyCount<8?Math.min(.22f,Math.max(.08f,floor)):floor;
                                         float trigger=Math.min(.92f,Math.max(.13f,base+.19f+Math.min(.08f,base*.5f)));
                                         if(sample>=trigger){
                                             onsetRun+=ms;
                                             if(onsetRun>=20){
-                                                gateActive=true;onset=trigger;baseAtOnset=base;
-                                                release=Math.min(.89f,Math.max(.06f,base+.12f+Math.min(.08f,base*.5f)));
+                                                gateActive=true;onset=trigger;
+                                                release=Math.min(.89f,Math.max(.06f,base+.08f+Math.min(.08f,base*.5f)));
                                                 voiceMs=strongMs=spanMs=onsetRun;quietMs=0;
                                             }
                                         }else onsetRun=0;
                                     }else{
-                                        float adjusted=Math.min(Math.max(.24f,baseAtOnset),floor);
-                                        float base=Math.max(baseAtOnset,adjusted);
-                                        release=Math.min(.89f,Math.max(.06f,base+.12f+Math.min(.08f,base*.5f)));
+                                        // Freeze the background floor at onset. Speech itself must not raise
+                                        // its own release threshold and clip a quiet final consonant.
                                         if(sample>=release){
                                             spanMs+=quietMs+ms;quietMs=0;voiceMs+=ms;
                                             if(sample>=onset)strongMs+=ms;
@@ -243,16 +295,22 @@ final class Microphone {
                                     }
                                     boolean valid=voiceMs>=50&&strongMs>=40;
                                     boolean shortHint=lastPartial.isBlank()||lastPartial.strip().matches("[가-힣]");
-                                    if(result==null&&quietMs>=(!valid?120:spanMs<=760&&shortHint?220:320))
+                                    if(result==null&&quietMs>=(!valid?120:spanMs<=900&&shortHint?220:320))
                                         result=speech.finish();
                                     complete=result!=null;
                                     if(complete){
                                         raw=readText(result,"text");
                                         if(valid && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
-                                            matches=dict.voice(result);
+                                            Names activeDict=liveDictionary;
+                                            if(activeDict==null)activeDict=dict;
+                                            matches=activeDict.voice(result);
                                             boolean single=raw.strip().matches("[가-힣]");
-                                            if(spanMs<=760&&(raw.isBlank()||single)&&(liveShort||assistUsable)&&!overflow){
-                                                int end=capturedSize-Math.max(0,quietMs-120)*32;
+                                            // A very brief utterance can be misdecoded as a two/three-syllable
+                                            // registry fragment. Let independent short-word consensus inspect it,
+                                            // without routing normal phrases through the second pass.
+                                            boolean briefFragment=spanMs<=650&&raw.strip().matches("[가-힣]{2,3}");
+                                            if(spanMs<=900&&(raw.isBlank()||single||briefFragment)&&(liveShort||assistUsable)&&!overflow){
+                                                int end=capturedSize-Math.max(0,quietMs-180)*32;
                                                 if(end>=50*32){
                                                     float[] sound=new float[end/2];
                                                     for(int i=0;i<sound.length;i++)
@@ -270,36 +328,50 @@ final class Microphone {
                                                     }catch(RuntimeException ex){ /* unknown confidence */ }
                                                     var narrow=new ShortLabDecision.Reading("",0,false);
                                                     String second="";
-                                                    if(liveShort&&(confidence<.88||LiveShortDecision.target(raw))
-                                                            &&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)try{
+                                                    // For known uncertain short words, overlap the independent
+                                                    // inference with the narrow Vosk pass. One bounded task at a
+                                                    // time, no queue growth, no inference while idle.
+                                                    java.util.concurrent.Future<String> opinion=null;
+                                                    if(assistUsable&&(briefFragment||LiveShortDecision.verify(raw,lastPartial,narrow,!matches.isEmpty(),confidence))
+                                                            &&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)
+                                                        opinion=verifier.submit(()->assist.transcribeSpeech(sound));
+                                                    if(liveShort && epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)try{
                                                         narrow=ShortLabDecision.read(speech.shortLab(sound));
                                                     }catch(RuntimeException|LinkageError ex){
                                                         liveShort=false;
                                                         org.slf4j.LoggerFactory.getLogger("SayIt").warn("Live short decoder failed; keeping Vosk active.",ex);
                                                     }
-                                                    String broad=VoiceLabDecision.canonical(raw.strip());
-                                                    String other=VoiceLabDecision.canonical(narrow.word().strip());
-                                                    boolean agree=single&&broad.equals(other)&&narrow.confidence()>=.60&&confidence>=.40;
-                                                    if(assistUsable&&(matches.isEmpty()||(confidence<.78&&!agree))
-                                                            &&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity)try{
-                                                        second=assist.transcribeSpeech(sound);
+                                                    boolean verify=briefFragment||LiveShortDecision.verify(raw,lastPartial,narrow,!matches.isEmpty(),confidence);
+                                                    boolean independentAvailable=false;
+                                                    try{
+                                                        if(opinion!=null){
+                                                            // Always join the launched task, even on a mute or world change.
+                                                            second=opinion.get();independentAvailable=true;
+                                                        }else if(assistUsable&&verify&&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity){
+                                                            second=assist.transcribeSpeech(sound);independentAvailable=true;
+                                                        }
+                                                    }catch(java.util.concurrent.ExecutionException ex){
+                                                        assistUsable=false;reportAssistFailure(generation,dispatch,ex.getCause());
                                                     }catch(RuntimeException|LinkageError ex){
                                                         assistUsable=false;reportAssistFailure(generation,dispatch,ex);
                                                     }
-                                                    String independent=VoiceLabDecision.canonical(second.strip());
-                                                    String hint=VoiceLabDecision.canonical(lastPartial.strip());
-                                                    boolean narrowTarget=LiveShortDecision.target(other);
-                                                    // Never redirect an already matched word to a different deletion.
-                                                    if(!matches.isEmpty()){
-                                                        if((narrowTarget&&!broad.equals(other)&&narrow.confidence()>=.88)
-                                                                ||!(confidence>=.78||agree||(single&&broad.equals(independent))))
-                                                            matches=List.of();
-                                                    }else if(LiveShortDecision.decide(raw,lastPartial,false,narrow)==LiveShortDecision.Action.RECOVER
-                                                            ||(narrowTarget&&LiveShortDecision.target(independent)&&other.equals(independent)&&narrow.confidence()>=.60
-                                                            &&(!LiveShortDecision.target(hint)||hint.equals(other))
-                                                            &&(!LiveShortDecision.target(broad)||broad.equals(other)))){
-                                                        matches=VoiceLabDecision.match(dict,other);
-                                                        if(!matches.isEmpty())raw=other;
+                                                    String selected=briefFragment
+                                                        ?LiveShortDecision.selectBriefFragment(raw,!matches.isEmpty(),narrow,second,independentAvailable)
+                                                        :LiveShortDecision.select(raw,lastPartial,!matches.isEmpty(),confidence,narrow,second,independentAvailable);
+                                                    if(independentAvailable&&assistUsable&&epoch.get()==generation&&!muted&&!paused&&stamp==discontinuity){
+                                                        boolean rescue=selected.isEmpty()&&LiveShortDecision.weakRecoveryCandidate(raw,confidence,narrow,second);
+                                                        boolean veto=briefFragment&&!selected.isEmpty()&&LiveShortDecision.repeatedShortVeto(raw,narrow,second);
+                                                        if(rescue||veto)try{
+                                                            if(second.strip().equals(assist.transcribeTight(sound).strip()))
+                                                                selected=rescue?second.strip():"";
+                                                        }catch(RuntimeException|LinkageError ex){
+                                                            assistUsable=false;reportAssistFailure(generation,dispatch,ex);
+                                                        }
+                                                    }
+                                                    if(selected.isEmpty())matches=List.of();
+                                                    else if(!selected.equals(raw)) {
+                                                        matches=VoiceLabDecision.match(activeDict,selected);
+                                                        if(!matches.isEmpty())raw=selected;
                                                     }
                                                 }
                                             }
@@ -400,7 +472,7 @@ final class Microphone {
                             dispatch.accept(()->{
                                 if (epoch.get()!=generation || muted || paused || stamp!=discontinuity) return;
                                 showFrame(volume,shown,done,!accepted.isEmpty());
-                                if (choice==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
+                                if (mode==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
                             });
                         }
                         if (epoch.get()==generation) throw new IllegalStateException("입력 장치 연결 끊김");
@@ -409,8 +481,10 @@ final class Microphone {
             } catch (Exception | LinkageError ex) {
                 dispatch.accept(()->{
                     if (epoch.get()!=generation) return;
+                    boolean modelFailure=!prepared;
                     stop();
-                    error="마이크 오류"; errorAt=System.nanoTime();
+                    preparationFailed=true;
+                    error=modelFailure?"음성 모델 오류":"마이크 오류"; errorAt=System.nanoTime();
                     org.slf4j.LoggerFactory.getLogger("SayIt").warn("Microphone failed",ex);
                 });
             }

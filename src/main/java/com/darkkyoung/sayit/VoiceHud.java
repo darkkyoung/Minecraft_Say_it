@@ -100,7 +100,7 @@ final class VoiceHud {
             int viewport=Math.max(HudOptions.METER_W,(int)(mc.getWindow().getGuiScaledWidth()/box.scale()));
             drawGuide(g,mc,(int)Math.ceil(-box.x()/box.scale())+3,
                 (int)Math.floor((mc.getWindow().getGuiScaledWidth()-box.x())/box.scale())-3,HudOptions.METER_W/2,14);
-            if(!preview && (mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())))return;
+            if(!preview && (mic.mode()==Microphone.Mode.PREPARE || mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())))return;
             int count=48,y=14;
             g.fill(0,y,HudOptions.METER_W,y+12,0xD0121215);
             g.fill(1,y+1,HudOptions.METER_W-1,y+2,0xFF424247);

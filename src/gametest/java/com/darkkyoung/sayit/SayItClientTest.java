@@ -134,6 +134,30 @@ public class SayItClientTest implements FabricClientGameTest {
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            // Test readiness gating in the actual screen without downloading a model in CI.
+            context.runOnClient(mc->{
+                var welcome=mc.gui.screen();
+                var ready=new java.util.concurrent.atomic.AtomicBoolean(false);
+                var failed=new java.util.concurrent.atomic.AtomicBoolean(false);
+                var sent=new java.util.ArrayList<String>();
+                var setup=new ChallengeScreen("menu/SETUP/16/BOTH/false/false/false/true/true",
+                        sent::add,"V","B",ready::get,failed::get,()->"음성 인식 테스트");
+                mc.gui.setScreen(setup);
+                var start=setup.children().stream()
+                    .filter(c->c instanceof net.minecraft.client.gui.components.Button b&&b.getMessage().getString().contains("음성 인식 준비 중"))
+                    .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+                if(start.active)throw new AssertionError("Start available before voice preflight");
+                start.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+                if(!sent.isEmpty())throw new AssertionError("Setup submitted before voice preflight");
+                ready.set(true);setup.tick();
+                if(!start.active||!start.getMessage().getString().contains("게임 시작"))
+                    throw new AssertionError("Prepared start did not become available");
+                ready.set(false);failed.set(true);setup.tick();
+                if(!start.active||!start.getMessage().getString().contains("마이크 없이"))
+                    throw new AssertionError("Voice failure must have explicit fallback");
+                mc.gui.setScreen(welcome);
+                System.out.println("SayIt preflight setup gating passed");
+            });
             for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
                 context.runOnClient(mc->{
                     var screen=mc.gui.screen();

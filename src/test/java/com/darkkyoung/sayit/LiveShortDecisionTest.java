@@ -46,6 +46,36 @@ class LiveShortDecisionTest {
         assertTrue(VoiceLabDecision.match(n,"돌").stream().anyMatch(m->m.ids().contains("minecraft:stone")));
     }
 
+    @Test void independentModelChecksEvenOverconfidentWrongTargets() {
+        for(String word:List.of("돌","물","문","눈")) {
+            String wrong=word.equals("문")?"물":"문";
+            assertTrue(LiveShortDecision.verify(wrong,wrong,heard(word,.94),true,1.0));
+            assertEquals(word,LiveShortDecision.select(wrong,wrong,true,1.0,heard(word,.94),word,true));
+            // Two Vosk decoders share one acoustic model. Their agreement alone does
+            // not overrule contradictory independent evidence.
+            assertEquals("",LiveShortDecision.select(wrong,wrong,true,1.0,heard(wrong,.99),word,true));
+            assertEquals(word,LiveShortDecision.select(word,wrong,true,.50,heard(wrong,.99),word,true));
+            assertEquals("",LiveShortDecision.select(wrong,wrong,true,1.0,heard(word,.94),"",false));
+            assertEquals(word,LiveShortDecision.select("",wrong,false,0,heard(word,.90),word,true));
+        }
+        assertEquals("",LiveShortDecision.select("돌","돌",true,1,heard("돌",1),"돈",true));
+        assertEquals("",LiveShortDecision.select("문","문",true,1,heard("문",1),"몸",true));
+        assertEquals("",LiveShortDecision.select("돈","",false,1,heard("돌",.90),"돈",true));
+        assertEquals("",LiveShortDecision.select("","",false,0,heard("물",1),"",false));
+        assertEquals("검",LiveShortDecision.select("검","검",true,.98,heard("검",.98),"",false));
+        assertTrue(LiveShortDecision.weakRecoveryCandidate("의회",.23,heard("왜",.57),"물"));
+        assertFalse(LiveShortDecision.weakRecoveryCandidate("문",1,heard("문",1),"물"));
+        assertFalse(LiveShortDecision.weakRecoveryCandidate("의회",.23,heard("문",.88),"물"));
+        assertFalse(LiveShortDecision.weakRecoveryCandidate("의회",.23,heard("왜",.57),"검"));
+        assertTrue(LiveShortDecision.repeatedShortVeto("무검",heard("무 검",0),"몸"));
+        assertFalse(LiveShortDecision.repeatedShortVeto("무검",heard("문",.9),"몸"));
+        assertEquals("물",LiveShortDecision.selectBriefFragment("의회",true,heard("물",.9),"물",true));
+        assertEquals("",LiveShortDecision.selectBriefFragment("마법",true,heard("몸",.9),"몸",true));
+        assertEquals("",LiveShortDecision.selectBriefFragment("의회",true,heard("눈",.9),"물",true));
+        assertEquals("마법",LiveShortDecision.selectBriefFragment("마법",true,heard("문",.9),"마법",true));
+        assertEquals("흑",LiveShortDecision.select("흑","흑",true,.99,heard("흙",.99),"흙",true));
+    }
+
     @Test void fasterEndpointOnlyForShortKnownPartial() {
         var endpoint=new SpeechEndpoint();
         for(int i=0;i<10;i++)endpoint.update(.25f,10);

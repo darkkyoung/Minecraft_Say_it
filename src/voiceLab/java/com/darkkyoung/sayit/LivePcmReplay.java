@@ -17,7 +17,8 @@ public final class LivePcmReplay {
     private static final DataLine.Info LINE_INFO=new DataLine.Info(TargetDataLine.class,FORMAT);
     private static byte[] pcm;
     private static int offset;
-    private static boolean open, exhausted;
+    private static long frameAt;
+    private static volatile boolean open, exhausted;
     private static Runnable eof;
 
     /** Registered only in the voiceLab source set, never in the shipped mod. */
@@ -38,7 +39,7 @@ public final class LivePcmReplay {
                     case "read" -> {
                         int n=Math.min((int)args[2],pcm.length-offset);
                         if(n<=0){exhausted=true;eof.run();yield 0;}
-                        System.arraycopy(pcm,offset,(byte[])args[0],(int)args[1],n);offset+=n;yield n;
+                        System.arraycopy(pcm,offset,(byte[])args[0],(int)args[1],n);offset+=n;frameAt=System.nanoTime();yield n;
                     }
                     default -> defaultValue(proxy,method,args);
                 });
@@ -85,11 +86,17 @@ public final class LivePcmReplay {
         var gson=new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
         int[] accepted={0};
         long start=System.nanoTime();
-        microphone.start(Microphone.Mode.LIVE,root.resolve("models"),names,args[2].equals("hybrid"),Runnable::run,matches->{
+        microphone.prepareLive(root.resolve("models"),names,args[2].equals("hybrid"),Runnable::run,matches->{
             accepted[0]++;
-            System.out.println(gson.toJson(Map.of("end_ms",offset/32.0,"raw",microphone.transcript(),
+            System.out.println(gson.toJson(Map.of("end_ms",offset/32.0,"frame_cpu_ms",(System.nanoTime()-frameAt)/1e6,"raw",microphone.transcript(),
                 "selected",matches.stream().map(m->m.label()+"("+m.ids().size()+")").toList())));
         });
+        long limit=System.nanoTime()+120_000_000_000L;
+        while(!microphone.prepared()&&!microphone.preparationFailed()&&System.nanoTime()<limit)Thread.sleep(10);
+        if(!microphone.prepared()||open||offset!=0||microphone.ready())
+            throw new IllegalStateException("World preflight failed or opened the microphone early: "+microphone.error());
+        System.out.println("PREFLIGHT model_ms="+(System.nanoTime()-start)/1e6+" device_open="+open);
+        if(!microphone.activateLive(names))throw new IllegalStateException("Prepared decoder could not activate");
         var worker=Microphone.class.getDeclaredField("worker");
         worker.setAccessible(true);
         ((Thread)worker.get(microphone)).join();

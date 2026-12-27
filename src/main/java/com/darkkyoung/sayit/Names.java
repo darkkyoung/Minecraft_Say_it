@@ -70,7 +70,7 @@ final class Names {
         return false;
     }
 
-    private void initializeVoice() {
+    private synchronized void initializeVoice() {
         if (keywords!=null) return;
         // Invert localized names for contains matching, with narrow gameplay exceptions.
         // The longest spoken key wins; shorter keys within that same spoken phrase do not fire.
