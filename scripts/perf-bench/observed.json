@@ -1,0 +1,592 @@
+{
+  "baseline": "dbb512f10984248ae620dc90caa1a28a63d04bc3",
+  "candidate": "518b3cadc3297a41674eda76def9e5ccc3696589",
+  "game_run": 52126209786,
+  "voice_run": 52125479175,
+  "games": {
+    "26.4": {
+      "old": {
+        "mic": "PERF_MIC ready=true hybrid=true mode=LIVE error= capture_reads=116",
+        "complete": true,
+        "phases": [
+          {
+            "phase": "idle",
+            "frames": 437,
+            "ticks": 200,
+            "fps": 43.84275449011973,
+            "p95_frame_ms": 28.778533,
+            "mean_mspt": 1.092438275,
+            "p95_mspt": 1.417462,
+            "max_mspt": 1.699328,
+            "rss_avg_mib": 2432.274367559524,
+            "rss_peak_mib": 2432.8515625,
+            "heap_avg_mib": 356.3424301147461,
+            "sent": 0,
+            "guides": 0,
+            "removed": 0,
+            "first_guide_ms": -1
+          },
+          {
+            "phase": "dense",
+            "frames": 394,
+            "ticks": 200,
+            "fps": 38.926666730995784,
+            "p95_frame_ms": 52.758739,
+            "mean_mspt": 2.063915665,
+            "p95_mspt": 5.184707,
+            "max_mspt": 19.234192,
+            "rss_avg_mib": 2484.6640625,
+            "rss_peak_mib": 2489.2421875,
+            "heap_avg_mib": 470.68767620268324,
+            "sent": 1,
+            "guides": 1,
+            "removed": 36864,
+            "first_guide_ms": 4131.564555
+          },
+          {
+            "phase": "normal",
+            "frames": 353,
+            "ticks": 200,
+            "fps": 35.41443083267398,
+            "p95_frame_ms": 35.510996,
+            "mean_mspt": 0.8451507049999999,
+            "p95_mspt": 1.00959,
+            "max_mspt": 1.518792,
+            "rss_avg_mib": 2489.912574404762,
+            "rss_peak_mib": 2490.48046875,
+            "heap_avg_mib": 398.0206022716704,
+            "sent": 20,
+            "guides": 20,
+            "removed": 0,
+            "first_guide_ms": 69.709607
+          },
+          {
+            "phase": "burst",
+            "frames": 298,
+            "ticks": 200,
+            "fps": 29.94705792080591,
+            "p95_frame_ms": 35.460208,
+            "mean_mspt": 0.804364355,
+            "p95_mspt": 0.967902,
+            "max_mspt": 1.474131,
+            "rss_avg_mib": 2490.0809151785716,
+            "rss_peak_mib": 2490.53515625,
+            "heap_avg_mib": 475.59767187209354,
+            "sent": 240,
+            "guides": 240,
+            "removed": 0,
+            "first_guide_ms": 66.747215
+          }
+        ]
+      },
+      "new": {
+        "mic": "PERF_MIC ready=true hybrid=true mode=LIVE error= capture_reads=120",
+        "complete": true,
+        "phases": [
+          {
+            "phase": "idle",
+            "frames": 432,
+            "ticks": 200,
+            "fps": 43.25586532206388,
+            "p95_frame_ms": 27.523734,
+            "mean_mspt": 1.095595195,
+            "p95_mspt": 1.322051,
+            "max_mspt": 1.701846,
+            "rss_avg_mib": 2381.8162202380954,
+            "rss_peak_mib": 2383.62109375,
+            "heap_avg_mib": 461.8368163335891,
+            "sent": 0,
+            "guides": 0,
+            "removed": 0,
+            "first_guide_ms": -1
+          },
+          {
+            "phase": "dense",
+            "frames": 389,
+            "ticks": 200,
+            "fps": 38.821632002123046,
+            "p95_frame_ms": 47.239702,
+            "mean_mspt": 2.010210765,
+            "p95_mspt": 5.168859,
+            "max_mspt": 10.419422,
+            "rss_avg_mib": 2437.7717633928573,
+            "rss_peak_mib": 2441.87890625,
+            "heap_avg_mib": 411.87682160877046,
+            "sent": 1,
+            "guides": 1,
+            "removed": 36864,
+            "first_guide_ms": 4277.630745
+          },
+          {
+            "phase": "normal",
+            "frames": 398,
+            "ticks": 200,
+            "fps": 39.936454145687875,
+            "p95_frame_ms": 35.427689,
+            "mean_mspt": 0.849559095,
+            "p95_mspt": 1.018915,
+            "max_mspt": 1.45198,
+            "rss_avg_mib": 2442.1145833333335,
+            "rss_peak_mib": 2442.8828125,
+            "heap_avg_mib": 531.5537716093518,
+            "sent": 20,
+            "guides": 20,
+            "removed": 0,
+            "first_guide_ms": 69.278884
+          },
+          {
+            "phase": "burst",
+            "frames": 297,
+            "ticks": 200,
+            "fps": 29.825038293697244,
+            "p95_frame_ms": 35.697592,
+            "mean_mspt": 0.81071958,
+            "p95_mspt": 0.968072,
+            "max_mspt": 2.896093,
+            "rss_avg_mib": 2441.1356026785716,
+            "rss_peak_mib": 2442.6875,
+            "heap_avg_mib": 370.0191941034226,
+            "sent": 240,
+            "guides": 34,
+            "removed": 0,
+            "first_guide_ms": 67.290313
+          }
+        ]
+      }
+    },
+    "26.4.1": {
+      "old": {
+        "mic": "PERF_MIC ready=true hybrid=true mode=LIVE error= capture_reads=119",
+        "complete": true,
+        "phases": [
+          {
+            "phase": "idle",
+            "frames": 408,
+            "ticks": 200,
+            "fps": 40.08960911180029,
+            "p95_frame_ms": 31.250512,
+            "mean_mspt": 1.04670011,
+            "p95_mspt": 1.319211,
+            "max_mspt": 1.542211,
+            "rss_avg_mib": 2385.75390625,
+            "rss_peak_mib": 2387.765625,
+            "heap_avg_mib": 417.19472140357607,
+            "sent": 0,
+            "guides": 0,
+            "removed": 0,
+            "first_guide_ms": -1
+          },
+          {
+            "phase": "dense",
+            "frames": 366,
+            "ticks": 200,
+            "fps": 35.94381892597581,
+            "p95_frame_ms": 54.6504,
+            "mean_mspt": 2.034798465,
+            "p95_mspt": 5.055227,
+            "max_mspt": 9.403878,
+            "rss_avg_mib": 2430.2092633928573,
+            "rss_peak_mib": 2433.96875,
+            "heap_avg_mib": 439.1287318638393,
+            "sent": 1,
+            "guides": 1,
+            "removed": 36864,
+            "first_guide_ms": 4531.305261
+          },
+          {
+            "phase": "normal",
+            "frames": 308,
+            "ticks": 200,
+            "fps": 30.534101199490824,
+            "p95_frame_ms": 36.505575,
+            "mean_mspt": 0.77258392,
+            "p95_mspt": 0.942085,
+            "max_mspt": 1.1808,
+            "rss_avg_mib": 2434.43359375,
+            "rss_peak_mib": 2435.03515625,
+            "heap_avg_mib": 453.3207720801944,
+            "sent": 20,
+            "guides": 20,
+            "removed": 0,
+            "first_guide_ms": 70.543532
+          },
+          {
+            "phase": "burst",
+            "frames": 293,
+            "ticks": 200,
+            "fps": 29.12911711919375,
+            "p95_frame_ms": 36.371195,
+            "mean_mspt": 0.7121745749999999,
+            "p95_mspt": 0.8781,
+            "max_mspt": 1.333245,
+            "rss_avg_mib": 2433.9138764880954,
+            "rss_peak_mib": 2434.9765625,
+            "heap_avg_mib": 369.733887445359,
+            "sent": 240,
+            "guides": 240,
+            "removed": 0,
+            "first_guide_ms": 100.062822
+          }
+        ]
+      },
+      "new": {
+        "mic": "PERF_MIC ready=true hybrid=true mode=LIVE error= capture_reads=123",
+        "complete": true,
+        "phases": [
+          {
+            "phase": "idle",
+            "frames": 410,
+            "ticks": 200,
+            "fps": 40.49614026802898,
+            "p95_frame_ms": 29.550772,
+            "mean_mspt": 1.038805915,
+            "p95_mspt": 1.290017,
+            "max_mspt": 1.667335,
+            "rss_avg_mib": 2510.2639508928573,
+            "rss_peak_mib": 2511.54296875,
+            "heap_avg_mib": 369.61290958949496,
+            "sent": 0,
+            "guides": 0,
+            "removed": 0,
+            "first_guide_ms": -1
+          },
+          {
+            "phase": "dense",
+            "frames": 358,
+            "ticks": 200,
+            "fps": 35.032129814736145,
+            "p95_frame_ms": 55.676103,
+            "mean_mspt": 2.187497155,
+            "p95_mspt": 5.273579,
+            "max_mspt": 10.89322,
+            "rss_avg_mib": 2563.9058779761904,
+            "rss_peak_mib": 2570.03125,
+            "heap_avg_mib": 594.211165655227,
+            "sent": 1,
+            "guides": 1,
+            "removed": 36864,
+            "first_guide_ms": 4927.661261
+          },
+          {
+            "phase": "normal",
+            "frames": 356,
+            "ticks": 200,
+            "fps": 35.139800156760366,
+            "p95_frame_ms": 36.13887,
+            "mean_mspt": 0.8528849099999999,
+            "p95_mspt": 1.046649,
+            "max_mspt": 1.607748,
+            "rss_avg_mib": 2572.784226190476,
+            "rss_peak_mib": 2574.15234375,
+            "heap_avg_mib": 400.1037862868536,
+            "sent": 20,
+            "guides": 20,
+            "removed": 0,
+            "first_guide_ms": 87.659481
+          },
+          {
+            "phase": "burst",
+            "frames": 296,
+            "ticks": 200,
+            "fps": 29.22357081321562,
+            "p95_frame_ms": 36.28648,
+            "mean_mspt": 0.7447008099999999,
+            "p95_mspt": 0.928587,
+            "max_mspt": 1.083795,
+            "rss_avg_mib": 2573.411644345238,
+            "rss_peak_mib": 2574.0703125,
+            "heap_avg_mib": 403.3864895048596,
+            "sent": 240,
+            "guides": 34,
+            "removed": 0,
+            "first_guide_ms": 100.102699
+          }
+        ]
+      }
+    }
+  },
+  "voice": {
+    "26.4": {
+      "exact_correct_both": 2,
+      "total": 24,
+      "old_median_ms": 337.29792199999974,
+      "new_median_ms": 336.80454550000104,
+      "old_p95_ms": 349.0545720000009,
+      "new_p95_ms": 348.61120700000174,
+      "events": {
+        "old": [
+          {
+            "end_ms": 9280,
+            "selected": [
+              "벡스(1)"
+            ],
+            "frame_cpu_ms": 72.897198,
+            "wall_ms": 9352.965417,
+            "raw": "벡스"
+          },
+          {
+            "end_ms": 23560,
+            "selected": [
+              "뒤틀린(25)"
+            ],
+            "frame_cpu_ms": 18.045148,
+            "wall_ms": 23578.126589,
+            "raw": "뒤틀린"
+          },
+          {
+            "end_ms": 27200,
+            "selected": [
+              "빵(1)"
+            ],
+            "frame_cpu_ms": 23.357887,
+            "wall_ms": 27223.489181,
+            "raw": "빵"
+          },
+          {
+            "end_ms": 29120,
+            "selected": [
+              "눈(20)"
+            ],
+            "frame_cpu_ms": 17.647478,
+            "wall_ms": 29137.728772,
+            "raw": "눈"
+          },
+          {
+            "end_ms": 30960,
+            "selected": [
+              "당근(4)"
+            ],
+            "frame_cpu_ms": 17.077857,
+            "wall_ms": 30977.175825,
+            "raw": "당근"
+          },
+          {
+            "end_ms": 32680,
+            "selected": [
+              "창백한(26)"
+            ],
+            "frame_cpu_ms": 31.298639,
+            "wall_ms": 32711.368422,
+            "raw": "창백한"
+          },
+          {
+            "end_ms": 34760,
+            "selected": [
+              "다이아몬드(16)"
+            ],
+            "frame_cpu_ms": 26.282269,
+            "wall_ms": 34786.367072,
+            "raw": "다이아몬드"
+          },
+          {
+            "end_ms": 37160,
+            "selected": [
+              "가문비나무(23)"
+            ],
+            "frame_cpu_ms": 17.436441,
+            "wall_ms": 37177.52787,
+            "raw": "가문비나무"
+          }
+        ],
+        "new": [
+          {
+            "frame_cpu_ms": 81.132759,
+            "wall_ms": 9361.191095,
+            "raw": "벡스",
+            "end_ms": 9280,
+            "selected": [
+              "벡스(1)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 18.169068,
+            "wall_ms": 23578.241923,
+            "raw": "뒤틀린",
+            "end_ms": 23560,
+            "selected": [
+              "뒤틀린(25)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 22.926109,
+            "wall_ms": 27223.012555,
+            "raw": "빵",
+            "end_ms": 27200,
+            "selected": [
+              "빵(1)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 17.100531,
+            "wall_ms": 29137.185384,
+            "raw": "눈",
+            "end_ms": 29120,
+            "selected": [
+              "눈(20)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 17.042183,
+            "wall_ms": 30977.126557,
+            "raw": "당근",
+            "end_ms": 30960,
+            "selected": [
+              "당근(4)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 29.746127,
+            "wall_ms": 32709.832,
+            "raw": "창백한",
+            "end_ms": 32680,
+            "selected": [
+              "창백한(26)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 25.845364,
+            "wall_ms": 34785.923707,
+            "raw": "다이아몬드",
+            "end_ms": 34760,
+            "selected": [
+              "다이아몬드(16)"
+            ]
+          },
+          {
+            "frame_cpu_ms": 17.100786,
+            "wall_ms": 37177.18974,
+            "raw": "가문비나무",
+            "end_ms": 37160,
+            "selected": [
+              "가문비나무(23)"
+            ]
+          }
+        ]
+      }
+    },
+    "26.4.1": {
+      "exact_correct_both": 1,
+      "total": 24,
+      "old_median_ms": 328.6638779999994,
+      "new_median_ms": 328.8525109999973,
+      "old_p95_ms": 328.6638779999994,
+      "new_p95_ms": 328.8525109999973,
+      "events": {
+        "old": [
+          {
+            "raw": "문",
+            "wall_ms": 3549.043273,
+            "frame_cpu_ms": 68.952378,
+            "selected": [
+              "문(81)"
+            ],
+            "end_ms": 3480
+          },
+          {
+            "raw": "플레이어",
+            "wall_ms": 23741.959506,
+            "frame_cpu_ms": 21.876079,
+            "selected": [
+              "플레이어(2)"
+            ],
+            "end_ms": 23720
+          },
+          {
+            "raw": "나무",
+            "wall_ms": 31100.631934,
+            "frame_cpu_ms": 20.529007,
+            "selected": [
+              "나무(265)"
+            ],
+            "end_ms": 31080
+          },
+          {
+            "raw": "철, 과녁",
+            "wall_ms": 33016.042718,
+            "frame_cpu_ms": 15.96368,
+            "selected": [
+              "철(27)",
+              "과녁(1)"
+            ],
+            "end_ms": 33000
+          },
+          {
+            "raw": "아카시아나무",
+            "wall_ms": 35052.36787,
+            "frame_cpu_ms": 12.290819,
+            "selected": [
+              "아카시아나무(23)"
+            ],
+            "end_ms": 35040
+          },
+          {
+            "raw": "가문비나무 원목",
+            "wall_ms": 37454.976378,
+            "frame_cpu_ms": 14.881883,
+            "selected": [
+              "가문비나무 원목(2)"
+            ],
+            "end_ms": 37440
+          }
+        ],
+        "new": [
+          {
+            "raw": "문",
+            "wall_ms": 3549.585799,
+            "frame_cpu_ms": 69.514216,
+            "selected": [
+              "문(81)"
+            ],
+            "end_ms": 3480
+          },
+          {
+            "raw": "플레이어",
+            "wall_ms": 23741.505232,
+            "frame_cpu_ms": 21.401545,
+            "selected": [
+              "플레이어(2)"
+            ],
+            "end_ms": 23720
+          },
+          {
+            "raw": "나무",
+            "wall_ms": 31100.082634,
+            "frame_cpu_ms": 19.983509,
+            "selected": [
+              "나무(265)"
+            ],
+            "end_ms": 31080
+          },
+          {
+            "raw": "철, 과녁",
+            "wall_ms": 33015.23128,
+            "frame_cpu_ms": 15.161795,
+            "selected": [
+              "철(27)",
+              "과녁(1)"
+            ],
+            "end_ms": 33000
+          },
+          {
+            "raw": "아카시아나무",
+            "wall_ms": 35052.332822,
+            "frame_cpu_ms": 12.255761,
+            "selected": [
+              "아카시아나무(23)"
+            ],
+            "end_ms": 35040
+          },
+          {
+            "raw": "가문비나무 원목",
+            "wall_ms": 37455.165011,
+            "frame_cpu_ms": 15.075775,
+            "selected": [
+              "가문비나무 원목(2)"
+            ],
+            "end_ms": 37440
+          }
+        ]
+      }
+    }
+  }
+}
