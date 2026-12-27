@@ -159,9 +159,13 @@ public class SayItClientTest implements FabricClientGameTest {
         var clientRegistered=new java.util.concurrent.atomic.AtomicBoolean();
         var serverRegistered=new java.util.concurrent.atomic.AtomicBoolean();
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->
-            clientRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null)));
+            clientRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null
+                && dispatcher.findNode(List.of("test",preset,"level"))!=null
+                && dispatcher.findNode(List.of("test","off",preset))!=null)));
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher,access,environment)->
-            serverRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null)));
+            serverRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null
+                && dispatcher.findNode(List.of("test",preset,"level"))!=null
+                && dispatcher.findNode(List.of("test","off",preset))!=null)));
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
@@ -193,8 +197,63 @@ public class SayItClientTest implements FabricClientGameTest {
                     assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
                 });
             }
-            world.getServer().runOnServer(server->server.getPlayerList().getPlayers().getFirst().removeAllEffects());
-            System.out.println("SayIt test presets passed");
+            // Real command path: lower an existing stronger effect, then verify
+            // all three categories can be set and disabled independently.
+            for(String command:List.of("test mining 7","test combat 3","test explore 1")){
+                context.runOnClient(mc->mc.player.connection.sendCommand(command));
+                context.waitTicks(4);
+            }
+            var miningEffects=List.of(net.minecraft.world.effect.MobEffects.HASTE);
+            var combatEffects=List.of(net.minecraft.world.effect.MobEffects.STRENGTH,
+                net.minecraft.world.effect.MobEffects.RESISTANCE,net.minecraft.world.effect.MobEffects.REGENERATION);
+            var exploreEffects=List.of(net.minecraft.world.effect.MobEffects.SPEED,
+                net.minecraft.world.effect.MobEffects.DOLPHINS_GRACE,net.minecraft.world.effect.MobEffects.JUMP_BOOST);
+            var groups=List.of(miningEffects,combatEffects,exploreEffects);
+            var names=List.of("mining","combat","explore");
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                for(var effect:miningEffects)assertEffect(p,effect,6);
+                for(var effect:combatEffects)assertEffect(p,effect,2);
+                for(var effect:exploreEffects)assertEffect(p,effect,0);
+                assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+            });
+            // A malicious/out-of-range request must not replace the valid effect.
+            context.runOnClient(mc->{
+                for(String invalid:List.of("test-mining-0","test-mining-257","test-mining--1","test-mining-nope","test-off-unknown"))
+                    ClientPlayNetworking.send(new Request("!"+invalid));
+            });
+            context.waitTicks(4);
+            world.getServer().runOnServer(server->assertEffect(server.getPlayerList().getPlayers().getFirst(),
+                net.minecraft.world.effect.MobEffects.HASTE,6));
+            for(int i=0;i<names.size();i++){
+                final int selected=i;
+                context.runOnClient(mc->mc.player.connection.sendCommand("test off "+names.get(selected)));
+                context.waitTicks(5);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    for(int j=0;j<groups.size();j++)for(var effect:groups.get(j)){
+                        if(j<=selected){if(p.hasEffect(effect))throw new AssertionError("Selective off retained "+effect);}
+                        else assertEffect(p,effect,j==1?2:0);
+                    }
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                });
+            }
+            context.runOnClient(mc->mc.player.connection.sendCommand("test all 10"));
+            context.waitTicks(5);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                for(var group:groups)for(var effect:group)assertEffect(p,effect,9);
+            });
+            context.runOnClient(mc->mc.player.connection.sendCommand("test off all"));
+            context.waitTicks(5);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                for(var group:groups)for(var effect:group)
+                    if(p.hasEffect(effect))throw new AssertionError("Off all retained "+effect);
+                assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                p.removeAllEffects();
+            });
+            System.out.println("SayIt test presets, explicit levels and selective off passed");
             // Test readiness gating in the actual screen without downloading a model in CI.
             context.runOnClient(mc->{
                 var welcome=mc.gui.screen();

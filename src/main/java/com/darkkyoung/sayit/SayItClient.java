@@ -1,6 +1,7 @@
 package com.darkkyoung.sayit;
 
 import com.google.gson.JsonParser;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import net.fabricmc.api.ClientModInitializer;
@@ -99,9 +100,14 @@ public final class SayItClient implements ClientModInitializer {
         // local world owner, including singleplayer worlds with cheats disabled.
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->{
             var root=literal("test");
-            for(String preset:TestEffects.PRESETS)
-                root.then(literal(preset).executes(c->session("test-"+preset)));
-            dispatcher.register(root);
+            var off=literal("off");
+            for(String preset:TestEffects.PRESETS){
+                root.then(literal(preset).executes(c->session("test-"+preset))
+                    .then(argument("level",IntegerArgumentType.integer(TestEffects.MIN_LEVEL,TestEffects.MAX_LEVEL))
+                        .executes(c->session("test-"+preset+"-"+IntegerArgumentType.getInteger(c,"level")))));
+                off.then(literal(preset).executes(c->session("test-off-"+preset)));
+            }
+            dispatcher.register(root.then(off));
         });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->
             dispatcher.register(literal("sayit")
