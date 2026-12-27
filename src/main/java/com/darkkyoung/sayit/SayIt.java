@@ -10,6 +10,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
@@ -28,6 +29,8 @@ import net.minecraft.world.level.block.Blocks;
 
 public final class SayIt implements ModInitializer {
     private final Map<UUID,Session> sessions=new HashMap<>();
+    private record RestartPrompt(String token,long expires){}
+    private final Map<UUID,RestartPrompt> restartPrompts=new HashMap<>();
     private record Group(String label,Set<Block> blocks,Set<Item> removedItems) {}
     private record Job(Sweep sweep,List<Group> groups) {}
     private final Map<UUID,Job> jobs = new LinkedHashMap<>();
@@ -67,12 +70,13 @@ public final class SayIt implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{
             closeMove(handler.player.getUUID());
             sessions.remove(handler.player.getUUID());
+            restartPrompts.remove(handler.player.getUUID());
             jobs.remove(handler.player.getUUID());
             pending.remove(handler.player.getUUID());
             restoreMode(handler.player);
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server->{for(var id:List.copyOf(relocations.keySet())) closeMove(id);});
-        ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server->{ jobs.clear(); pending.clear(); previousMode.clear(); sessions.clear(); restartPrompts.clear(); });
     }
 
     static boolean allowed(ServerPlayer p) {
@@ -223,7 +227,31 @@ public final class SayIt implements ModInitializer {
         runState(p,s,true);
         title(p,restart?"§a§l재시작!":"§a§l시작!");
     }
+    private void offerRestart(ServerPlayer p,Session s){
+        if(!s.running())return;
+        var id=p.getUUID();
+        long now=System.nanoTime();
+        var old=restartPrompts.get(id);
+        if(old!=null && now-old.expires()<0)return;
+        String token=UUID.randomUUID().toString();
+        restartPrompts.put(id,new RestartPrompt(token,now+30_000_000_000L));
+        p.sendSystemMessage(Component.literal("재시작을 하시겠습니까? ")
+            .append(Component.literal("[예]").withStyle(style->style.withColor(0x79FFCC)
+                .withClickEvent(new ClickEvent.RunCommand("/sayit session restart-yes-"+token))))
+            .append(Component.literal("  "))
+            .append(Component.literal("[아니오]").withStyle(style->style.withColor(0xFF7777)
+                .withClickEvent(new ClickEvent.RunCommand("/sayit session restart-no-"+token)))));
+    }
+    private void answerRestart(ServerPlayer p,Session s,String token,boolean yes){
+        var prompt=restartPrompts.get(p.getUUID());
+        if(prompt==null || !prompt.token().equals(token))return;
+        restartPrompts.remove(p.getUUID());
+        if(!s.running() || System.nanoTime()-prompt.expires()>=0){tell(p,"재시작 확인 시간이 지났습니다.");return;}
+        if(yes)restart(p,s);
+        else p.sendSystemMessage(Component.literal("재시작을 취소했습니다."));
+    }
     private void restart(ServerPlayer p,Session s){
+        restartPrompts.remove(p.getUUID());
         if(!s.running()) return;
         if(!relocations.isEmpty()){tell(p,"다른 안전 위치 탐색이 진행 중입니다. 잠시 후 다시 시도하세요.");return;}
         var level=p.level().getServer().overworld();
@@ -239,6 +267,7 @@ public final class SayIt implements ModInitializer {
     }
     private void recover(ServerPlayer old,ServerPlayer p){
         UUID id=p.getUUID();
+        restartPrompts.remove(id);
         var s=sessions.get(id);
         if(s==null || !(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING)) return;
         boolean interrupted=!s.running();
@@ -378,7 +407,10 @@ public final class SayIt implements ModInitializer {
         if(!allowed(p)) {tell(p,"월드 소유자 또는 게임 관리자만 사용할 수 있습니다.");return;}
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
+        if(key.startsWith("restart-yes-")){answerRestart(p,s,key.substring("restart-yes-".length()),true);return;}
+        if(key.startsWith("restart-no-")){answerRestart(p,s,key.substring("restart-no-".length()),false);return;}
         switch(key){
+            case "restart-prompt" -> offerRestart(p,s);
             case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory+"/"+s.resetTime);
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
             case "cancel" -> {
@@ -395,6 +427,7 @@ public final class SayIt implements ModInitializer {
                 closeMove(p.getUUID());
                 jobs.remove(p.getUUID());pending.remove(p.getUUID());
                 restoreMode(p);
+                restartPrompts.remove(p.getUUID());
                 s.reset();state(p,"welcome");
             }}
             default -> s.change(key);

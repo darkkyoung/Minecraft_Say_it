@@ -22,6 +22,8 @@ final class Microphone {
     private volatile boolean preparationFailed;
     private boolean ready, assisted, preparingAssist, lab, shortLab;
     private Thread worker;
+    private Runnable restartRequest=()->{};
+    void onRestart(Runnable callback){restartRequest=callback;}
     private float level;
     private String transcript="", error="";
     private boolean finalized, rejected;
@@ -230,6 +232,7 @@ final class Microphone {
                             boolean complete=false;
                             List<Names.Match> matches=List.of();
                             String raw="";
+                            boolean restart=false;
                             if(adaptive){
                                 // Causal 10 ms energy windows with a one-second lower-envelope floor.
                                 boolean wasActive=gateActive;
@@ -303,13 +306,18 @@ final class Microphone {
                                         if(valid && epoch.get()==generation && !muted && !paused && stamp==discontinuity){
                                             Names activeDict=liveDictionary;
                                             if(activeDict==null)activeDict=dict;
-                                            matches=activeDict.voice(result);
+                                            restart=Names.restartWord(raw);
+                                            matches=restart?List.of():activeDict.voice(result);
+                                            // 흙 and 흑 are the same audible syllable in isolation.
+                                            // The gated final pronunciation is already a canonical dictionary hit.
+                                            boolean exactSoil=raw.strip().equals("흑") && matches.size()==1
+                                                && matches.getFirst().label().equals("흙");
                                             boolean single=raw.strip().matches("[가-힣]");
                                             // A very brief utterance can be misdecoded as a two/three-syllable
                                             // registry fragment. Let independent short-word consensus inspect it,
                                             // without routing normal phrases through the second pass.
                                             boolean briefFragment=spanMs<=650&&raw.strip().matches("[가-힣]{2,3}");
-                                            if(spanMs<=900&&(raw.isBlank()||single||briefFragment)&&(liveShort||assistUsable)&&!overflow){
+                                            if(!restart&&!exactSoil&&spanMs<=900&&(raw.isBlank()||single||briefFragment)&&(liveShort||assistUsable)&&!overflow){
                                                 int end=capturedSize-Math.max(0,quietMs-180)*32;
                                                 if(end>=50*32){
                                                     float[] sound=new float[end/2];
@@ -449,8 +457,7 @@ final class Microphone {
                                                 }else {
                                                     String heard=assist.transcribe(clip);
                                                     if(!heard.isEmpty()) {
-                                                        matches=dict.voice("{\"text\":\"흙\"}").stream()
-                                                            .map(m->new Names.Match(heard,m.ids())).toList();
+                                                        matches=VoiceLabDecision.match(dict,VoiceLabDecision.canonical(heard));
                                                         if(!matches.isEmpty()) raw=heard;
                                                     }
                                                 }
@@ -466,13 +473,19 @@ final class Microphone {
                                     hasPartial=false; lastPartial=""; endpoint.reset();
                                 }
                             }
-                            String shown=raw;
+                            boolean requestRestart=restart;
+                            // In the live HUD show only admitted dictionary labels, never an arbitrary
+                            // partial or rejected transcript. The diagnostic mode still exposes raw results.
+                            String shown=mode==Mode.LIVE
+                                ?requestRestart?"재시작":complete?String.join(", ",matches.stream().map(Names.Match::label).toList()):""
+                                :raw;
                             boolean done=complete;
                             var accepted=matches;
                             dispatch.accept(()->{
                                 if (epoch.get()!=generation || muted || paused || stamp!=discontinuity) return;
-                                showFrame(volume,shown,done,!accepted.isEmpty());
-                                if (mode==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
+                                showFrame(volume,shown,done,requestRestart||!accepted.isEmpty());
+                                if(mode==Mode.LIVE && requestRestart) restartRequest.run();
+                                else if (mode==Mode.LIVE && !accepted.isEmpty()) submit.accept(accepted);
                             });
                         }
                         if (epoch.get()==generation) throw new IllegalStateException("입력 장치 연결 끊김");

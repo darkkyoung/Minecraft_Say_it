@@ -23,6 +23,13 @@ public class SayItClientTest implements FabricClientGameTest {
         return name.contains(keyword) && (!(keyword.equals("심층") || keyword.equals("심층암"))
             || !(id.startsWith("minecraft:deepslate_") && id.endsWith("_ore")));
     }
+    private static String clickCommand(net.minecraft.network.chat.Component prompt,String label){
+        for(var part:prompt.getSiblings()){
+            if(part.getString().equals(label) && part.getStyle().getClickEvent() instanceof net.minecraft.network.chat.ClickEvent.RunCommand run)
+                return run.command();
+        }
+        throw new AssertionError("Missing clickable chat option "+label);
+    }
     private static void actualReport(List<GuideResult> reports,int index,net.minecraft.world.level.block.Block... blocks) {
         var report=reports.get(index);
         var keys=List.of(report.blocks().split("\n"));
@@ -77,6 +84,13 @@ public class SayItClientTest implements FabricClientGameTest {
             if(resized.scale()<=moved.scale()+0.05)
                 throw new AssertionError("Could not resize "+HudOptions.NAMES[i]+" before="+moved+" after="+resized);
         }
+        context.runOnClient(c->{
+            var screen=(HudEditorScreen)c.gui.screen();
+            var buttons=screen.children().stream().filter(w->w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("■")).toList();
+            if(buttons.size()!=11)throw new AssertionError("Missing palette colors");
+            ((net.minecraft.client.gui.components.Button)buttons.get(5)).onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+            if(screen.color(HudOptions.METER)!=5)throw new AssertionError("Palette color not applied");
+        });
         var saved=context.computeOnClient(c->{
             var screen=(HudEditorScreen)c.gui.screen();var all=new HudPlacement[HudOptions.TARGETS];
             for(int i=0;i<all.length;i++)all[i]=screen.placement(i);return all;
@@ -105,6 +119,7 @@ public class SayItClientTest implements FabricClientGameTest {
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(loaded.placement[i]))
                 throw new AssertionError("HUD placement did not survive file reload: "+HudOptions.NAMES[i]);
+            if(loaded.colors[HudOptions.METER]!=5 || screen.color(HudOptions.METER)!=5)throw new AssertionError("Saved palette color did not persist");
             if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Saved guide setting did not persist");
         });
@@ -119,6 +134,7 @@ public class SayItClientTest implements FabricClientGameTest {
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
                 throw new AssertionError("Cancel changed "+HudOptions.NAMES[i]);
             var loaded=new HudOptions();loaded.load();
+            if(loaded.colors[HudOptions.METER]!=5 || screen.color(HudOptions.METER)!=5)throw new AssertionError("Saved palette color did not persist");
             if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Cancel changed guide setting");
         });
@@ -181,7 +197,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var official=names.officialNames();
                 int checked=0;
                 // Exhaustive comparison against official names for all eligible multi-syllable full labels,
-                // plus a coverage check for every registered fragment in the matcher.
+                // and reject generated fragments.
                 for(String keyword:new java.util.TreeSet<>(official.values())){
                     if(!keyword.matches("[가-힣]{2,40}") || Names.NO_TARGET_WORDS.contains(keyword)) continue;
                     var match=names.voice(RulesForClient.result(keyword));
@@ -190,14 +206,10 @@ public class SayItClientTest implements FabricClientGameTest {
                         throw new AssertionError("Missing substring target: "+keyword+" -> "+entry.getKey());
                     checked++;
                 }
-                var fragments=names.fragments();
-                for(String keyword:fragments){
-                    var actual=new java.util.HashSet<String>();
-                    names.voice(RulesForClient.result(keyword)).forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(expectedSubstring(keyword,entry.getKey(),entry.getValue()) && !actual.contains(entry.getKey()))
-                        throw new AssertionError("Missing fragment target: "+keyword+" -> "+entry.getKey());
-                }
-                System.out.println("SayIt official substring full names checked="+checked+" fragments="+fragments.size());
+                if(!names.fragments().isEmpty())throw new AssertionError("Arbitrary fragments still indexed");
+                for(String bogus:List.of("호기","몬드","요석"))
+                    if(!names.voice(RulesForClient.result(bogus)).isEmpty())throw new AssertionError("Invalid fragment admitted: "+bogus);
+                System.out.println("SayIt official names checked="+checked+"; no arbitrary fragments");
                 // Ensure a large multi-family selection is never silently discarded at packet boundary.
                 var many=new java.util.ArrayList<String>();
                 for(int i=0;i<700;i++) many.add("minecraft:fixture_"+i+"_"+"x".repeat(80));
@@ -245,8 +257,10 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             var at=new AtomicReference<BlockPos>();
             var chat=new java.util.concurrent.CopyOnWriteArrayList<GuideResult>();
+            var prompts=new java.util.concurrent.CopyOnWriteArrayList<net.minecraft.network.chat.Component>();
             SayItClient.guideObserver=chat::add;
             ClientReceiveMessageEvents.GAME.register((message,overlay)->{
+                if(!overlay && message.getString().startsWith("재시작을 하시겠습니까?"))prompts.add(message);
                 if (!overlay && message.getString().startsWith("Say It! ") && message.getString().contains(" 삭제됨"))
                     throw new AssertionError("Deletion notification leaked into chat: "+message.getString());
             });
@@ -340,7 +354,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 actualReport(chat,0,Blocks.DEEPSLATE_IRON_ORE,Blocks.IRON_BLOCK);
             });
             context.takeScreenshot("sayit-single-line-deletion");
-            // A surviving partial keyword must report concrete registry types, not the fragment.
+            // Invalid fragments must not erase anything; a real name still deletes matching types.
             var diamond=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
@@ -353,14 +367,16 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 chat.clear();
                 var names=new SayItClient().names();
-                var selection=names.voice(RulesForClient.result("몬드"));
-                if(selection.isEmpty()) throw new AssertionError("Fragment fixture missing");
+                if(!names.voice(RulesForClient.result("몬드")).isEmpty() || !names.voice(RulesForClient.result("호기")).isEmpty())
+                    throw new AssertionError("Invalid fragment fixture matched");
+                var selection=names.voice(RulesForClient.result("다이아몬드"));
+                if(selection.isEmpty()) throw new AssertionError("Canonical diamond fixture missing");
                 for(var request:VoiceRequest.batches(selection)) ClientPlayNetworking.send(request);
             });
             context.waitFor(mc->mc.level.getBlockState(diamond.get()).isAir()
                 && mc.level.getBlockState(diamond.get().east()).isAir() && !chat.isEmpty());
             context.runOnClient(mc->{
-                if(chat.size()!=1 || !chat.getFirst().words().equals("몬드"))
+                if(chat.size()!=1 || !chat.getFirst().words().equals("다이아몬드"))
                     throw new AssertionError("Fragment leaked to report "+chat);
                 actualReport(chat,0,Blocks.DIAMOND_BLOCK,Blocks.DIAMOND_ORE);
             });
@@ -489,7 +505,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var names=new SayItClient().names();
                 if(!names.words().contains("흑")) throw new AssertionError("Pronunciation alias absent from grammar");
                 var selected=names.voice("{\"text\":\"흑\"}");
-                if(selected.size()!=1 || !selected.getFirst().label().equals("흑") ||
+                if(selected.size()!=1 || !selected.getFirst().label().equals("흙") ||
                     !selected.getFirst().ids().containsAll(List.of("minecraft:dirt","minecraft:coarse_dirt")))
                     throw new AssertionError("Official soil pronunciation alias failed: "+selected);
                 for(var request:VoiceRequest.batches(selected)) ClientPlayNetworking.send(request);
@@ -499,7 +515,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 if(!mc.level.getBlockState(soil.get().east().east()).is(Blocks.OBSIDIAN))
                     throw new AssertionError("흑 incorrectly erased 흑요석");
-                if(chat.size()!=1) throw new AssertionError("Soil alias chat "+chat);
+                if(chat.size()!=1 || !chat.getFirst().words().equals("흙")) throw new AssertionError("Soil alias chat "+chat);
                 actualReport(chat,0,Blocks.DIRT,Blocks.COARSE_DIRT);
             });
             // Use a player-loaded chunk and query after the entity tracker has ticked.
@@ -595,9 +611,25 @@ public class SayItClientTest implements FabricClientGameTest {
                 if(p.getInventory().getItem(1).getCount()!=3) throw new AssertionError("Cancel removed inventory");
                 origin.set(p.blockPosition());
             });
-            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!menu")));
-            context.waitForScreen(ChallengeScreen.class);
-            pressContaining(context,"재시작");pressContaining(context,"재시작 (3초)");
+            // The voice command sends only the prompt request; the chat click uses the
+            // normal client command path. A cancelled old link must be harmless.
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!restart-prompt")));
+            context.waitFor(mc->prompts.size()==1);
+            String no=clickCommand(prompts.getFirst(),"[아니오]");
+            String staleYes=clickCommand(prompts.getFirst(),"[예]");
+            context.runOnClient(mc->mc.player.connection.sendCommand(no.substring(1)));
+            context.waitTicks(4);
+            context.runOnClient(mc->mc.player.connection.sendCommand(staleYes.substring(1)));
+            context.waitTicks(4);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
+                    throw new AssertionError("Unconfirmed/stale prompt restarted");
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!restart-prompt")));
+            context.waitFor(mc->prompts.size()==2);
+            String yes=clickCommand(prompts.getLast(),"[예]");
+            context.runOnClient(mc->mc.player.connection.sendCommand(yes.substring(1)));
             var moved=new AtomicReference<BlockPos>();
             for(int i=0;i<75 && moved.get()==null;i++){
                 context.waitTicks(10);
