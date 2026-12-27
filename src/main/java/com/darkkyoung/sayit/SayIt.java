@@ -5,6 +5,8 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import static net.minecraft.commands.Commands.literal;
+import static net.minecraft.commands.Commands.argument;
+import net.minecraft.commands.arguments.IntegerArgument;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.core.BlockPos;
@@ -49,10 +51,16 @@ public final class SayIt implements ModInitializer {
             // 26.4 serializes command predicates and rejects arbitrary lambdas.
             // Check the player and owner/admin permission at execution instead.
             var root=literal("test");
-            for(String preset:TestEffects.PRESETS)
+            var off=literal("off");
+            for(String preset:TestEffects.PRESETS){
                 root.then(literal(preset)
-                    .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset)));
-            dispatcher.register(root);
+                    .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset))
+                    .then(argument("level",IntegerArgument.integer(TestEffects.MIN_LEVEL,TestEffects.MAX_LEVEL))
+                        .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset,
+                                IntegerArgument.getInteger(ctx,"level")))));
+                off.then(literal(preset).executes(ctx->TestEffects.remove(ctx.getSource().getPlayerOrException(),preset)));
+            }
+            dispatcher.register(root.then(off));
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((old,p,alive)->{if(!alive) recover(old,p);});
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
@@ -427,7 +435,7 @@ public final class SayIt implements ModInitializer {
     private void action(ServerPlayer p,String key) {
         if(!allowed(p)) {tell(p,"월드 소유자 또는 게임 관리자만 사용할 수 있습니다.");return;}
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
-        if(key.startsWith("test-")){TestEffects.apply(p,key.substring("test-".length()));return;}
+        if(key.startsWith("test-")){TestEffects.request(p,key.substring("test-".length()));return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         if(key.startsWith("restart-yes-")){answerRestart(p,s,key.substring("restart-yes-".length()),true);return;}
         if(key.startsWith("restart-no-")){answerRestart(p,s,key.substring("restart-no-".length()),false);return;}
