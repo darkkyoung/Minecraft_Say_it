@@ -23,6 +23,13 @@ public class SayItClientTest implements FabricClientGameTest {
         return name.contains(keyword) && (!(keyword.equals("심층") || keyword.equals("심층암"))
             || !(id.startsWith("minecraft:deepslate_") && id.endsWith("_ore")));
     }
+    private static String clickCommand(net.minecraft.network.chat.Component prompt,String label){
+        for(var part:prompt.getSiblings()){
+            if(part.getString().equals(label) && part.getStyle().getClickEvent() instanceof net.minecraft.network.chat.ClickEvent.RunCommand run)
+                return run.command();
+        }
+        throw new AssertionError("Missing clickable chat option "+label);
+    }
     private static void actualReport(List<GuideResult> reports,int index,net.minecraft.world.level.block.Block... blocks) {
         var report=reports.get(index);
         var keys=List.of(report.blocks().split("\n"));
@@ -58,6 +65,7 @@ public class SayItClientTest implements FabricClientGameTest {
         var persistedBefore=context.computeOnClient(c->{
             var loaded=new HudOptions();loaded.load();return loaded.placement.clone();
         });
+        boolean originalEnabled=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).hudEnabled());
         boolean originalGuide=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).guideEnabled());
         boolean originalDate=context.computeOnClient(c->((HudEditorScreen)c.gui.screen()).infoVisible(0));
         for(int i=0;i<HudOptions.TARGETS;i++){
@@ -77,6 +85,13 @@ public class SayItClientTest implements FabricClientGameTest {
             if(resized.scale()<=moved.scale()+0.05)
                 throw new AssertionError("Could not resize "+HudOptions.NAMES[i]+" before="+moved+" after="+resized);
         }
+        context.runOnClient(c->{
+            var screen=(HudEditorScreen)c.gui.screen();
+            var buttons=screen.children().stream().filter(w->w instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("■")).toList();
+            if(buttons.size()!=11)throw new AssertionError("Missing palette colors");
+            ((net.minecraft.client.gui.components.Button)buttons.get(5)).onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+            if(screen.color(HudOptions.METER)!=5)throw new AssertionError("Palette color not applied");
+        });
         var saved=context.computeOnClient(c->{
             var screen=(HudEditorScreen)c.gui.screen();var all=new HudPlacement[HudOptions.TARGETS];
             for(int i=0;i<all.length;i++)all[i]=screen.placement(i);return all;
@@ -84,16 +99,16 @@ public class SayItClientTest implements FabricClientGameTest {
         context.takeScreenshot("sayit-editor-after-drag");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
         context.takeScreenshot("sayit-ingame-settings-popup");
-        pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
+        pressContaining(context,"전체 UI:");pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.runOnClient(c->{
             var screen=(HudEditorScreen)c.gui.screen();
-            if(screen.guideEnabled()==originalGuide || screen.infoVisible(0)==originalDate)
+            if(screen.hudEnabled()==originalEnabled || screen.guideEnabled()==originalGuide || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Display toggles were not applied to draft");
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<persistedBefore.length;i++)if(!persistedBefore[i].equals(loaded.placement[i]))
                 throw new AssertionError("Opening display settings saved uncommitted position: "+HudOptions.NAMES[i]);
-            if(loaded.guide!=originalGuide || loaded.visible[0]!=originalDate)
+            if(loaded.enabled!=originalEnabled || loaded.guide!=originalGuide || loaded.visible[0]!=originalDate)
                 throw new AssertionError("Opening display settings saved uncommitted display choices");
         });
         context.clickScreenButton("저장");context.waitFor(c->c.gui.screen()==null);
@@ -105,12 +120,13 @@ public class SayItClientTest implements FabricClientGameTest {
             var loaded=new HudOptions();loaded.load();
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(loaded.placement[i]))
                 throw new AssertionError("HUD placement did not survive file reload: "+HudOptions.NAMES[i]);
-            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
+            if(loaded.colors[HudOptions.METER]!=5 || screen.color(HudOptions.METER)!=5)throw new AssertionError("Saved palette color did not persist");
+            if(loaded.enabled==originalEnabled || screen.hudEnabled()==originalEnabled || loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Saved guide setting did not persist");
         });
         context.clickScreenButton("기본값");
         context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
-        pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
+        pressContaining(context,"전체 UI:");pressContaining(context,"인식·삭제 안내");pressContaining(context,"날짜:");context.clickScreenButton("완료");
         context.waitForScreen(HudEditorScreen.class);
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
         context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
@@ -119,10 +135,17 @@ public class SayItClientTest implements FabricClientGameTest {
             for(int i=0;i<saved.length;i++)if(!saved[i].equals(screen.placement(i)))
                 throw new AssertionError("Cancel changed "+HudOptions.NAMES[i]);
             var loaded=new HudOptions();loaded.load();
-            if(loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
+            if(loaded.colors[HudOptions.METER]!=5 || screen.color(HudOptions.METER)!=5)throw new AssertionError("Saved palette color did not persist");
+            if(loaded.enabled==originalEnabled || screen.hudEnabled()==originalEnabled || loaded.guide==originalGuide || screen.guideEnabled()==originalGuide || loaded.visible[0]==originalDate || screen.infoVisible(0)==originalDate)
                 throw new AssertionError("Cancel changed guide setting");
         });
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
+    }
+    private static void assertEffect(net.minecraft.world.entity.LivingEntity p,
+                                     net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect,int amplifier){
+        var instance=p.getEffect(effect);
+        if(instance==null || instance.getAmplifier()!=amplifier || instance.getDuration()!=-1)
+            throw new AssertionError("Incorrect test effect: "+effect+" expected amplifier "+amplifier+" actual="+instance);
     }
     public void runTest(ClientGameTestContext context) {
         try (var icon=SayItClientTest.class.getResourceAsStream("/assets/sayit/textures/gui/sprites/hud_move.png")) {
@@ -131,9 +154,177 @@ public class SayItClientTest implements FabricClientGameTest {
         } catch(java.io.IOException e) {
             throw new AssertionError("HUD shortcut icon cannot be read",e);
         }
+        // Observe the actual Fabric command-registration callbacks, which
+        // expose the dispatchers directly in both supported game versions.
+        var clientRegistered=new java.util.concurrent.atomic.AtomicBoolean();
+        var serverRegistered=new java.util.concurrent.atomic.AtomicBoolean();
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->
+            clientRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null
+                && dispatcher.findNode(List.of("test",preset,"level"))!=null
+                && dispatcher.findNode(List.of("test","off",preset))!=null)));
+        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher,access,environment)->
+            serverRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null
+                && dispatcher.findNode(List.of("test",preset,"level"))!=null
+                && dispatcher.findNode(List.of("test","off",preset))!=null)));
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            context.waitFor(mc->clientRegistered.get()&&serverRegistered.get());
+            // Exercise every preset's server request and inspect actual
+            // Minecraft effect instances rather than only the selected options.
+            for(String preset:TestEffects.PRESETS){
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.removeAllEffects();
+                    p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.NIGHT_VISION,-1,0));
+                });
+                context.runOnClient(mc->ClientPlayNetworking.send(new Request("!test-"+preset)));
+                context.waitTicks(8);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    var m=net.minecraft.world.effect.MobEffects.HASTE;
+                    var c=List.of(net.minecraft.world.effect.MobEffects.STRENGTH,
+                        net.minecraft.world.effect.MobEffects.RESISTANCE,net.minecraft.world.effect.MobEffects.REGENERATION);
+                    var e=List.of(net.minecraft.world.effect.MobEffects.SPEED,
+                        net.minecraft.world.effect.MobEffects.DOLPHINS_GRACE,net.minecraft.world.effect.MobEffects.JUMP_BOOST);
+                    boolean mining=preset.equals("mining")||preset.equals("all");
+                    boolean combat=preset.equals("combat")||preset.equals("all");
+                    boolean explore=preset.equals("explore")||preset.equals("all");
+                    if(mining)assertEffect(p,m,255);else if(p.hasEffect(m))throw new AssertionError("Unexpected mining effect");
+                    for(var effect:c)if(combat)assertEffect(p,effect,255);else if(p.hasEffect(effect))throw new AssertionError("Unexpected combat effect");
+                    for(var effect:e)if(explore)assertEffect(p,effect,4);else if(p.hasEffect(effect))throw new AssertionError("Unexpected explore effect");
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                });
+            }
+            // Real command path: lower an existing stronger effect, then verify
+            // all three categories can be set and disabled independently.
+            for(String command:List.of("test mining 7","test combat 3","test explore 1")){
+                context.runOnClient(mc->mc.player.connection.sendCommand(command));
+                context.waitTicks(4);
+            }
+            var miningEffects=List.of(net.minecraft.world.effect.MobEffects.HASTE);
+            var combatEffects=List.of(net.minecraft.world.effect.MobEffects.STRENGTH,
+                net.minecraft.world.effect.MobEffects.RESISTANCE,net.minecraft.world.effect.MobEffects.REGENERATION);
+            var exploreEffects=List.of(net.minecraft.world.effect.MobEffects.SPEED,
+                net.minecraft.world.effect.MobEffects.DOLPHINS_GRACE,net.minecraft.world.effect.MobEffects.JUMP_BOOST);
+            var groups=List.of(miningEffects,combatEffects,exploreEffects);
+            var testPresetNames=List.of("mining","combat","explore");
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                for(var effect:miningEffects)assertEffect(p,effect,6);
+                for(var effect:combatEffects)assertEffect(p,effect,2);
+                for(var effect:exploreEffects)assertEffect(p,effect,0);
+                assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+            });
+            // A malicious/out-of-range request must not replace the valid effect.
+            context.runOnClient(mc->{
+                for(String invalid:List.of("test-mining-0","test-mining-257","test-mining--1","test-mining-nope","test-off-unknown"))
+                    ClientPlayNetworking.send(new Request("!"+invalid));
+            });
+            context.waitTicks(4);
+            world.getServer().runOnServer(server->assertEffect(server.getPlayerList().getPlayers().getFirst(),
+                net.minecraft.world.effect.MobEffects.HASTE,6));
+            // Reproduce the previous remove/add path without modifying the production
+            // command: record whether 20 -> 50 synced and changed actual mining progress.
+            for(int level:new int[]{20,50}){
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.removeEffect(net.minecraft.world.effect.MobEffects.HASTE);
+                    p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.HASTE,-1,level-1,false,false,true));
+                });
+                context.waitTicks(6);
+                context.runOnClient(mc->{
+                    var effect=mc.player.getEffect(net.minecraft.world.effect.MobEffects.HASTE);
+                    float progress=Blocks.OBSIDIAN.defaultBlockState().getDestroyProgress(mc.player,mc.level,mc.player.blockPosition());
+                    System.out.println("SayIt legacy haste probe: requested="+level
+                        +" client="+(effect==null?"missing":effect.getAmplifier()+1)+" progress="+progress);
+                });
+            }
+            // New real command path, no off required between consecutive levels.
+            // Compare vanilla block damage per tick on obsidian, where both
+            // levels remain below the instant-break threshold.
+            float[] clientProgress=new float[3],serverProgress=new float[3];
+            int[] levels={20,50,20};
+            for(int i=0;i<levels.length;i++){
+                final int idx=i,level=levels[i];
+                context.runOnClient(mc->mc.player.connection.sendCommand("test mining "+level));
+                context.waitTicks(6);
+                context.runOnClient(mc->{
+                    assertEffect(mc.player,net.minecraft.world.effect.MobEffects.HASTE,level-1);
+                    clientProgress[idx]=Blocks.OBSIDIAN.defaultBlockState().getDestroyProgress(mc.player,mc.level,mc.player.blockPosition());
+                });
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.HASTE,level-1);
+                    serverProgress[idx]=Blocks.OBSIDIAN.defaultBlockState().getDestroyProgress(p,p.level(),p.blockPosition());
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                });
+            }
+            for(float[] progress:List.of(clientProgress,serverProgress)){
+                if(!(progress[0]>0 && progress[1]>progress[0]*1.5f
+                    && Math.abs(progress[2]-progress[0])<progress[0]*0.05f))
+                    throw new AssertionError("Haste 20 -> 50 -> 20 did not immediately change mining progress: "+java.util.Arrays.toString(progress));
+            }
+            System.out.println("SayIt repeated haste level and mining progress passed: client="
+                +java.util.Arrays.toString(clientProgress)+" server="+java.util.Arrays.toString(serverProgress));
+            // Restore the earlier fixture for the selective-off tests.
+            context.runOnClient(mc->mc.player.connection.sendCommand("test mining 7"));
+            context.waitTicks(5);
+            for(int i=0;i<testPresetNames.size();i++){
+                final int selected=i;
+                context.runOnClient(mc->mc.player.connection.sendCommand("test off "+testPresetNames.get(selected)));
+                context.waitTicks(5);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    for(int j=0;j<groups.size();j++)for(var effect:groups.get(j)){
+                        if(j<=selected){if(p.hasEffect(effect))throw new AssertionError("Selective off retained "+effect);}
+                        else assertEffect(p,effect,j==1?2:0);
+                    }
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                });
+            }
+            context.runOnClient(mc->mc.player.connection.sendCommand("test all 10"));
+            context.waitTicks(5);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                for(var group:groups)for(var effect:group)assertEffect(p,effect,9);
+            });
+            context.runOnClient(mc->mc.player.connection.sendCommand("test off all"));
+            context.waitTicks(5);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                for(var group:groups)for(var effect:group)
+                    if(p.hasEffect(effect))throw new AssertionError("Off all retained "+effect);
+                assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                p.removeAllEffects();
+            });
+            System.out.println("SayIt test presets, explicit levels and selective off passed");
+            // Test readiness gating in the actual screen without downloading a model in CI.
+            context.runOnClient(mc->{
+                var welcome=mc.gui.screen();
+                var ready=new java.util.concurrent.atomic.AtomicBoolean(false);
+                var failed=new java.util.concurrent.atomic.AtomicBoolean(false);
+                var sent=new java.util.ArrayList<String>();
+                var setup=new ChallengeScreen("menu/SETUP/16/BOTH/false/false/false/true/true",
+                        sent::add,"V","B",ready::get,failed::get,()->"음성 인식 테스트");
+                mc.gui.setScreen(setup);
+                var start=setup.children().stream()
+                    .filter(c->c instanceof net.minecraft.client.gui.components.Button b&&b.getMessage().getString().contains("음성 인식 준비 중"))
+                    .map(c->(net.minecraft.client.gui.components.Button)c).findFirst().orElseThrow();
+                if(start.active)throw new AssertionError("Start available before voice preflight");
+                start.onPress(new net.minecraft.client.input.KeyEvent(0,0,0,false));
+                if(!sent.isEmpty())throw new AssertionError("Setup submitted before voice preflight");
+                ready.set(true);setup.tick();
+                if(!start.active||!start.getMessage().getString().contains("게임 시작"))
+                    throw new AssertionError("Prepared start did not become available");
+                ready.set(false);failed.set(true);setup.tick();
+                if(!start.active||!start.getMessage().getString().contains("마이크 없이"))
+                    throw new AssertionError("Voice failure must have explicit fallback");
+                mc.gui.setScreen(welcome);
+                System.out.println("SayIt preflight setup gating passed");
+            });
             for(String label:List.of("게임 시작","모드 설정","아이템","이전","이전")){
                 context.runOnClient(mc->{
                     var screen=mc.gui.screen();
@@ -157,7 +348,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var official=names.officialNames();
                 int checked=0;
                 // Exhaustive comparison against official names for all eligible multi-syllable full labels,
-                // plus a coverage check for every registered fragment in the matcher.
+                // and reject generated fragments.
                 for(String keyword:new java.util.TreeSet<>(official.values())){
                     if(!keyword.matches("[가-힣]{2,40}") || Names.NO_TARGET_WORDS.contains(keyword)) continue;
                     var match=names.voice(RulesForClient.result(keyword));
@@ -166,14 +357,10 @@ public class SayItClientTest implements FabricClientGameTest {
                         throw new AssertionError("Missing substring target: "+keyword+" -> "+entry.getKey());
                     checked++;
                 }
-                var fragments=names.fragments();
-                for(String keyword:fragments){
-                    var actual=new java.util.HashSet<String>();
-                    names.voice(RulesForClient.result(keyword)).forEach(m->actual.addAll(m.ids()));
-                    for(var entry:official.entrySet()) if(expectedSubstring(keyword,entry.getKey(),entry.getValue()) && !actual.contains(entry.getKey()))
-                        throw new AssertionError("Missing fragment target: "+keyword+" -> "+entry.getKey());
-                }
-                System.out.println("SayIt official substring full names checked="+checked+" fragments="+fragments.size());
+                if(!names.fragments().isEmpty())throw new AssertionError("Arbitrary fragments still indexed");
+                for(String bogus:List.of("호기","몬드","요석"))
+                    if(!names.voice(RulesForClient.result(bogus)).isEmpty())throw new AssertionError("Invalid fragment admitted: "+bogus);
+                System.out.println("SayIt official names checked="+checked+"; no arbitrary fragments");
                 // Ensure a large multi-family selection is never silently discarded at packet boundary.
                 var many=new java.util.ArrayList<String>();
                 for(int i=0;i<700;i++) many.add("minecraft:fixture_"+i+"_"+"x".repeat(80));
@@ -221,8 +408,10 @@ public class SayItClientTest implements FabricClientGameTest {
             });
             var at=new AtomicReference<BlockPos>();
             var chat=new java.util.concurrent.CopyOnWriteArrayList<GuideResult>();
+            var prompts=new java.util.concurrent.CopyOnWriteArrayList<net.minecraft.network.chat.Component>();
             SayItClient.guideObserver=chat::add;
             ClientReceiveMessageEvents.GAME.register((message,overlay)->{
+                if(!overlay && message.getString().startsWith("재시작을 하시겠습니까?"))prompts.add(message);
                 if (!overlay && message.getString().startsWith("Say It! ") && message.getString().contains(" 삭제됨"))
                     throw new AssertionError("Deletion notification leaked into chat: "+message.getString());
             });
@@ -278,9 +467,11 @@ public class SayItClientTest implements FabricClientGameTest {
             // exercising the actual server result popup, without changing player defaults.
             context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_U);
             context.waitForScreen(HudEditorScreen.class);
-            if(!context.computeOnClient(mc->((HudEditorScreen)mc.gui.screen()).guideEnabled())){
+            if(!context.computeOnClient(mc->((HudEditorScreen)mc.gui.screen()).guideEnabled() && ((HudEditorScreen)mc.gui.screen()).hudEnabled())){
                 context.clickScreenButton("표시 설정");context.waitForScreen(HudSettingsScreen.class);
-                pressContaining(context,"인식·삭제 안내");context.clickScreenButton("완료");
+                if(context.computeOnClient(mc->mc.gui.screen().children().stream().anyMatch(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("전체 UI: OFF"))))pressContaining(context,"전체 UI:");
+                if(context.computeOnClient(mc->mc.gui.screen().children().stream().anyMatch(c->c instanceof net.minecraft.client.gui.components.Button b && b.getMessage().getString().equals("인식·삭제 안내: OFF"))))pressContaining(context,"인식·삭제 안내");
+                context.clickScreenButton("완료");
                 context.waitForScreen(HudEditorScreen.class);
             }
             context.clickScreenButton("저장");context.waitFor(mc->mc.gui.screen()==null);
@@ -316,7 +507,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 actualReport(chat,0,Blocks.DEEPSLATE_IRON_ORE,Blocks.IRON_BLOCK);
             });
             context.takeScreenshot("sayit-single-line-deletion");
-            // A surviving partial keyword must report concrete registry types, not the fragment.
+            // Invalid fragments must not erase anything; a real name still deletes matching types.
             var diamond=new AtomicReference<BlockPos>();
             world.getServer().runOnServer(server->{
                 var player=server.getPlayerList().getPlayers().getFirst();
@@ -329,14 +520,16 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 chat.clear();
                 var names=new SayItClient().names();
-                var selection=names.voice(RulesForClient.result("몬드"));
-                if(selection.isEmpty()) throw new AssertionError("Fragment fixture missing");
+                if(!names.voice(RulesForClient.result("몬드")).isEmpty() || !names.voice(RulesForClient.result("호기")).isEmpty())
+                    throw new AssertionError("Invalid fragment fixture matched");
+                var selection=names.voice(RulesForClient.result("다이아몬드"));
+                if(selection.isEmpty()) throw new AssertionError("Canonical diamond fixture missing");
                 for(var request:VoiceRequest.batches(selection)) ClientPlayNetworking.send(request);
             });
             context.waitFor(mc->mc.level.getBlockState(diamond.get()).isAir()
                 && mc.level.getBlockState(diamond.get().east()).isAir() && !chat.isEmpty());
             context.runOnClient(mc->{
-                if(chat.size()!=1 || !chat.getFirst().words().equals("몬드"))
+                if(chat.size()!=1 || !chat.getFirst().words().equals("다이아몬드"))
                     throw new AssertionError("Fragment leaked to report "+chat);
                 actualReport(chat,0,Blocks.DIAMOND_BLOCK,Blocks.DIAMOND_ORE);
             });
@@ -465,7 +658,7 @@ public class SayItClientTest implements FabricClientGameTest {
                 var names=new SayItClient().names();
                 if(!names.words().contains("흑")) throw new AssertionError("Pronunciation alias absent from grammar");
                 var selected=names.voice("{\"text\":\"흑\"}");
-                if(selected.size()!=1 || !selected.getFirst().label().equals("흑") ||
+                if(selected.size()!=1 || !selected.getFirst().label().equals("흙") ||
                     !selected.getFirst().ids().containsAll(List.of("minecraft:dirt","minecraft:coarse_dirt")))
                     throw new AssertionError("Official soil pronunciation alias failed: "+selected);
                 for(var request:VoiceRequest.batches(selected)) ClientPlayNetworking.send(request);
@@ -475,7 +668,7 @@ public class SayItClientTest implements FabricClientGameTest {
             context.runOnClient(mc->{
                 if(!mc.level.getBlockState(soil.get().east().east()).is(Blocks.OBSIDIAN))
                     throw new AssertionError("흑 incorrectly erased 흑요석");
-                if(chat.size()!=1) throw new AssertionError("Soil alias chat "+chat);
+                if(chat.size()!=1 || !chat.getFirst().words().equals("흙")) throw new AssertionError("Soil alias chat "+chat);
                 actualReport(chat,0,Blocks.DIRT,Blocks.COARSE_DIRT);
             });
             // Use a player-loaded chunk and query after the entity tracker has ticked.
@@ -500,6 +693,71 @@ public class SayItClientTest implements FabricClientGameTest {
                     if(silent?drops!=0:drops<1) throw new AssertionError("Unexpected torch cascade count "+drops+" silent="+silent);
                 });
             }
+            // Actual voice packet with drops enabled, alongside ordinary vanilla drops.
+            context.runOnClient(mc->{
+                for(String key:List.of("stop","setup","blocks","16","drops-on","clear-off","time-off","confirm"))
+                    ClientPlayNetworking.send(new Request("!"+key));
+            });
+            context.waitTicks(75);
+            var voiceBlock=new AtomicReference<BlockPos>();
+            var ordinaryDrop=new AtomicReference<net.minecraft.world.entity.item.ItemEntity>();
+            var voiceDrop=new AtomicReference<net.minecraft.world.entity.item.ItemEntity>();
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var w=p.level();
+                var pos=p.blockPosition().offset(5,5,0);
+                voiceBlock.set(pos);
+                w.setBlock(pos,Blocks.LAPIS_BLOCK.defaultBlockState(),3);
+                w.setBlock(pos.east(),Blocks.LAPIS_BLOCK.defaultBlockState(),3);
+                w.destroyBlock(pos.east(),true);
+            });
+            context.waitTicks(3);
+            world.getServer().runOnServer(server->{
+                var w=server.getPlayerList().getPlayers().getFirst().level();
+                var pos=voiceBlock.get();
+                var items=w.getEntities((net.minecraft.world.entity.Entity)null,
+                    new net.minecraft.world.phys.AABB(pos).inflate(4),
+                    e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().is(Items.LAPIS_BLOCK));
+                if(items.size()!=1)throw new AssertionError("Expected one ordinary block drop: "+items.size());
+                var item=(net.minecraft.world.entity.item.ItemEntity)items.getFirst();
+                if(DropScope.isVoiceDrop(item))throw new AssertionError("Ordinary drop marked as voice");
+                item.setNoGravity(true);item.setPos(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5);item.setDeltaMovement(0,0,0);
+                ordinaryDrop.set(item);
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(new Names.Match("청금석 블록",List.of("minecraft:lapis_block"))))));
+            context.waitFor(mc->mc.level.getBlockState(voiceBlock.get()).isAir());
+            context.waitTicks(3);
+            world.getServer().runOnServer(server->{
+                var w=server.getPlayerList().getPlayers().getFirst().level();
+                var pos=voiceBlock.get();
+                var items=w.getEntities((net.minecraft.world.entity.Entity)null,
+                    new net.minecraft.world.phys.AABB(pos).inflate(4),
+                    e->e instanceof net.minecraft.world.entity.item.ItemEntity item && item.getItem().is(Items.LAPIS_BLOCK));
+                if(items.size()!=2)throw new AssertionError("Voice and ordinary drops merged or missing: "+items.size());
+                var item=(net.minecraft.world.entity.item.ItemEntity)items.stream().filter(e->DropScope.isVoiceDrop((net.minecraft.world.entity.item.ItemEntity)e)).findFirst().orElseThrow();
+                int age=((com.darkkyoung.sayit.mixin.VoiceDropAge)item).sayit$getAge();
+                if(age<DropScope.VOICE_DROP_AGE || age>=DropScope.VOICE_DROP_AGE+80 || DropScope.voiceDrop())
+                    throw new AssertionError("Voice drop age or scope incorrect: "+age);
+                item.setNoGravity(true);item.setPos(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5);item.setDeltaMovement(0,0,0);
+                voiceDrop.set(item);
+            });
+            // Do not simulate the expiry: let vanilla tick the entities.
+            context.waitTicks(100);
+            world.getServer().runOnServer(server->{
+                if(voiceDrop.get().isRemoved() || ordinaryDrop.get().isRemoved()
+                        || ordinaryDrop.get().getItem().getCount()!=1)
+                    throw new AssertionError("Early despawn or mixed lifetime merge");
+            });
+            for(int i=0;i<40;i++){
+                context.waitTicks(10);
+                if(voiceDrop.get().isRemoved())break;
+            }
+            world.getServer().runOnServer(server->{
+                if(!voiceDrop.get().isRemoved() || ordinaryDrop.get().isRemoved()
+                        || ordinaryDrop.get().getItem().getCount()!=1)
+                    throw new AssertionError("15 second voice-only expiry failed");
+                System.out.println("SayIt voice drop lifetime passed: ordinary drop retained");
+            });
             for(String mode:List.of("items","both")){
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
@@ -509,7 +767,7 @@ public class SayItClientTest implements FabricClientGameTest {
                     p.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));
                 });
                 context.runOnClient(mc->{
-                    for(String key:List.of("stop","setup",mode,"clear-off","time-off","confirm"))
+                    for(String key:List.of("stop","setup",mode,"drops-off","clear-off","time-off","confirm"))
                         ClientPlayNetworking.send(new Request("!"+key));
                 });
                 context.waitTicks(75);
@@ -544,6 +802,172 @@ public class SayItClientTest implements FabricClientGameTest {
                     if(mode.equals("both")) actualReport(chat,0,Blocks.IRON_ORE);
                 });
             }
+            // Drive the actual menu, not a test-only relocation path. The final
+            // challenge above has time-off and clear-off.
+            var origin=new AtomicReference<BlockPos>();
+            world.getServer().runOnServer(server->origin.set(server.getPlayerList().getPlayers().getFirst().blockPosition()));
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!menu")));
+            context.waitForScreen(ChallengeScreen.class);
+            pressContaining(context,"재시작");
+            context.takeScreenshot("sayit-restart-confirm");
+            pressContaining(context,"이전");
+            pressContaining(context,"재시작");
+            pressContaining(context,"재시작 (3초)");
+            context.waitTicks(10);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.ADVENTURE)
+                    throw new AssertionError("Restart countdown not active");
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!cancel")));
+            context.waitTicks(5);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL
+                    || SpawnDistance.valid(origin.get().getX(),origin.get().getZ(),p.getX(),p.getZ()))
+                    throw new AssertionError("Cancel relocated player");
+                if(p.getInventory().getItem(1).getCount()!=3) throw new AssertionError("Cancel removed inventory");
+                origin.set(p.blockPosition());
+            });
+            // The voice command sends only the prompt request; the chat click uses the
+            // normal client command path. A cancelled old link must be harmless.
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!restart-prompt")));
+            context.waitFor(mc->prompts.size()==1);
+            String no=clickCommand(prompts.getFirst(),"[아니오]");
+            String staleYes=clickCommand(prompts.getFirst(),"[예]");
+            context.runOnClient(mc->mc.player.connection.sendCommand(no.substring(1)));
+            context.waitTicks(4);
+            context.runOnClient(mc->mc.player.connection.sendCommand(staleYes.substring(1)));
+            context.waitTicks(4);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
+                    throw new AssertionError("Unconfirmed/stale prompt restarted");
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new Request("!restart-prompt")));
+            context.waitFor(mc->prompts.size()==2);
+            String yes=clickCommand(prompts.getLast(),"[예]");
+            context.runOnClient(mc->mc.player.connection.sendCommand(yes.substring(1)));
+            var moved=new AtomicReference<BlockPos>();
+            for(int i=0;i<75 && moved.get()==null;i++){
+                context.waitTicks(10);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    var config=p.getRespawnConfig();
+                    if(config!=null && SpawnDistance.valid(origin.get().getX()+.5,origin.get().getZ()+.5,p.getX(),p.getZ())){
+                        var spawn=config.respawnData().pos();
+                        if(!config.forced()||!config.respawnData().dimension().equals(p.level().dimension())
+                            || !SpawnDistance.valid(origin.get().getX()+.5,origin.get().getZ()+.5,spawn.getX()+.5,spawn.getZ()+.5)
+                            || p.blockPosition().distSqr(spawn)>4)
+                            throw new AssertionError("Invalid restart landing: config="+config+" player="+p.blockPosition());
+                        if(p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000)
+                            throw new AssertionError("Relocation prematurely changed items or world time");
+                        moved.set(spawn);
+                    }
+                });
+            }
+            if(moved.get()==null) throw new AssertionError("Restart did not reach a safe position");
+            world.getConnection().waitForChunksRender();
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var spawn=moved.get();
+                if(!SafeSpawn.safe(p.level(),spawn))
+                    throw new AssertionError("New spawn unsafe after chunk render: spawn="+spawn+" player="+p.blockPosition()
+                        +" floor="+p.level().getBlockState(spawn.below())+" feet="+p.level().getBlockState(spawn)
+                        +" head="+p.level().getBlockState(spawn.above()));
+            });
+            // Relocation must return to page one, not resume deletion. Attempt
+            // a real inventory deletion while the setup screen is open.
+            context.waitForScreen(ChallengeScreen.class);
+            context.takeScreenshot("sayit-restart-welcome");
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(
+                new Names.Match("다이아몬드",List.of(Names.ITEM+"minecraft:diamond"))))));
+            context.waitTicks(8);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.getInventory().getItem(1).getCount()!=3)
+                    throw new AssertionError("Deletion resumed before confirming new challenge");
+            });
+            pressContaining(context,"게임 시작");
+            pressContaining(context,"모드 설정");
+            // The CI machine may fail to prepare a real microphone/model; both
+            // start labels contain this substring.
+            context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen screen
+                && screen.children().stream().anyMatch(w->w instanceof net.minecraft.client.gui.components.Button b
+                    && b.active && b.getMessage().getString().contains("시작 (3초)")));
+            pressContaining(context,"시작 (3초)");
+            context.waitTicks(75);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL
+                    || p.getInventory().getItem(1).getCount()!=3 || p.level().getOverworldClockTime()<42000
+                    || p.getRespawnConfig()==null || !p.getRespawnConfig().respawnData().pos().equals(moved.get()))
+                    throw new AssertionError("New challenge did not preserve setup and new spawn");
+            });
+            // Destroy the respawn spot before death. Recovery must not leave the
+            // player inside a solid block or use the old remote world spawn.
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                var spawn=moved.get();
+                p.level().setBlock(spawn,Blocks.STONE.defaultBlockState(),3);
+                p.level().setBlock(spawn.above(),Blocks.STONE.defaultBlockState(),3);
+                p.kill(p.level());
+            });
+            context.waitFor(mc->mc.player.isDeadOrDying());
+            context.runOnClient(mc->mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundClientCommandPacket(
+                net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN)));
+            var recovered=new AtomicReference<BlockPos>();
+            for(int i=0;i<75 && recovered.get()==null;i++){
+                context.waitTicks(10);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    var config=p.getRespawnConfig();
+                    if(p.isAlive()&&config!=null&&!config.respawnData().pos().equals(moved.get())
+                        && SafeSpawn.safe(p.level(),config.respawnData().pos())){
+                        if(Math.hypot(p.getX()-moved.get().getX(),p.getZ()-moved.get().getZ())>32)
+                            throw new AssertionError("Recovery skipped nearby safe terrain");
+                        recovered.set(config.respawnData().pos());
+                    }
+                });
+            }
+            if(recovered.get()==null) throw new AssertionError("Unsafe spawn was not recovered");
+            System.out.println("SayIt safe restart and respawn passed");
+            // Send a burst through the actual client network. Requests are deliberately
+            // invalid targets so they stress admission without deleting unrelated terrain.
+            context.runOnClient(mc->{
+                for(int i=0;i<64;i++) ClientPlayNetworking.send(new VoiceRequest(List.of(
+                    new Names.Match("시험",List.of("minecraft:missing_block")))));
+            });
+            context.waitTicks(60); // refill the per-session token bucket
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,7));
+            });
+            context.waitFor(mc->mc.player.getInventory().getItem(0).getCount()==7);
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(
+                new Names.Match("철",List.of(Names.ITEM+"minecraft:iron_ingot"))))));
+            context.waitFor(mc->mc.player.getInventory().getItem(0).isEmpty());
+            // A stopped countdown must not later start a new challenge.
+            context.runOnClient(mc->{
+                for(String key:List.of("stop","setup","clear-off","time-off","confirm","stop"))
+                    ClientPlayNetworking.send(new Request("!"+key));
+            });
+            context.waitTicks(75);
+            context.waitForScreen(ChallengeScreen.class);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()==GameType.ADVENTURE)
+                    throw new AssertionError("Countdown cancellation left adventure mode");
+                p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,3));
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(
+                new Names.Match("철",List.of(Names.ITEM+"minecraft:iron_ingot"))))));
+            context.waitTicks(8);
+            world.getServer().runOnServer(server->{
+                if(server.getPlayerList().getPlayers().getFirst().getInventory().getItem(0).getCount()!=3)
+                    throw new AssertionError("Stopped session accepted deletion");
+            });
+            System.out.println("SayIt burst recovery and countdown cancellation passed");
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }

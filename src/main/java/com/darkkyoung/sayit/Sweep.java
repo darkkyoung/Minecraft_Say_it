@@ -24,7 +24,7 @@ final class Sweep {
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
     private int index;
     int removed, skipped;
-    private final boolean drops, protect, water;
+    private final boolean drops, protect, water, voice;
     private int cap;
     private static boolean wet(BlockState state){
         return state.getFluidState().is(FluidTags.WATER) &&
@@ -40,7 +40,10 @@ final class Sweep {
         this(level,origin,Set.of(target),owner,size,drops,protect);
     }
     Sweep(ServerLevel level, BlockPos origin, Set<Block> targets, ServerPlayer owner,int size,boolean drops,boolean protect) {
-        this.targets=targets; this.drops=drops; this.protect=protect;
+        this(level,origin,targets,owner,size,drops,protect,false);
+    }
+    Sweep(ServerLevel level, BlockPos origin, Set<Block> targets, ServerPlayer owner,int size,boolean drops,boolean protect,boolean voice) {
+        this.targets=targets; this.drops=drops; this.protect=protect; this.voice=voice;
         this.level=level;
         water=targets.contains(Blocks.WATER);
         cap=drops?128:1024;
@@ -52,7 +55,10 @@ final class Sweep {
     boolean step(long deadline) {
         long start=System.nanoTime();
         int before=removed;
-        boolean done=advance(deadline);
+        boolean done;
+        try(var batch=DropScope.batch(level,drops&&voice)){
+            done=advance(deadline);
+        }
         long elapsed=System.nanoTime()-start;
         if(removed>before){
             if(elapsed>=3_000_000L) cap=Math.max(drops?32:256,cap/2);
@@ -91,12 +97,15 @@ final class Sweep {
                         var next=keep ? state.setValue(BlockStateProperties.WATERLOGGED,false)
                                       : Blocks.AIR.defaultBlockState();
                         // destroyBlock restores the contained fluid, so drain via setBlock.
-                        if (drops && !drain ? level.destroyBlock(pos.immutable(),true)
-                                : DropScope.replace(level,pos.immutable(),next,!drops)) {
+                        if (drops && !drain ? DropScope.destroy(level,pos.immutable(),voice)
+                                : DropScope.replace(level,pos.immutable(),next,!drops,voice&&drops)) {
                             if(drain) removedKinds.add(Blocks.WATER);
                             if(!keep) removedKinds.add(state.getBlock());
                             removed++;
                             writes++;
+                            // Neighbor updates and drops may be costly. Yield immediately once
+                            // a mutation consumed the remaining shared time budget.
+                            if(System.nanoTime()-deadline>=0)return false;
                         }
                     }
                 }

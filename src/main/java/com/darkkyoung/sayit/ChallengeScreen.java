@@ -14,12 +14,18 @@ final class ChallengeScreen extends Screen {
     private final Consumer<String> send;
     private final Session draft=new Session();
     private final String toggle,push;
+    private final java.util.function.BooleanSupplier prepared, preparationFailed;
+    private final java.util.function.Supplier<String> preparationStatus;
+    private Button startButton;
     private int x,y,page;
-    ChallengeScreen(String state,Consumer<String> send,String toggle,String push){
+    ChallengeScreen(String state,Consumer<String> send,String toggle,String push,
+                    java.util.function.BooleanSupplier prepared,java.util.function.BooleanSupplier preparationFailed,
+                    java.util.function.Supplier<String> preparationStatus){
         super(Component.literal("Say It!"));
         this.send=send;
         this.toggle=toggle;
         this.push=push;
+        this.prepared=prepared;this.preparationFailed=preparationFailed;this.preparationStatus=preparationStatus;
         if(state.startsWith("menu/")){
             String[] a=state.split("/");
             draft.stage=Session.Stage.valueOf(a[1]);
@@ -30,7 +36,7 @@ final class ChallengeScreen extends Screen {
             draft.protect=Boolean.parseBoolean(a[6]);
             if(a.length>7) draft.clearInventory=Boolean.parseBoolean(a[7]);
             if(a.length>8) draft.resetTime=Boolean.parseBoolean(a[8]);
-            page=switch(draft.stage){case WELCOME->0;case SETUP->2;case RUNNING->3;case COUNTDOWN->4;};
+            page=switch(draft.stage){case WELCOME->0;case SETUP->2;case RUNNING->3;case COUNTDOWN->4;case RELOCATING,RECOVERING->6;};
         }
     }
     @Override public boolean isPauseScreen(){return false;}
@@ -43,6 +49,7 @@ final class ChallengeScreen extends Screen {
         return switch(draft.target){case BLOCKS->"블록"; case ITEMS->"아이템"; case BOTH->"블록 + 아이템";};
     }
     private void confirm(){
+        if(!prepared.getAsBoolean()&&!preparationFailed.getAsBoolean())return;
         send.accept("setup");
         send.accept(""+draft.size);
         send.accept(draft.target.name().toLowerCase(java.util.Locale.ROOT));
@@ -55,6 +62,7 @@ final class ChallengeScreen extends Screen {
         onClose();
     }
     @Override protected void init(){
+        startButton=null;
         x=(width-284)/2;
         y=(height-panelHeight())/2;
         if(page==0){
@@ -80,14 +88,32 @@ final class ChallengeScreen extends Screen {
             }
             button(208,179,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
             button(208,207,64,draft.resetTime?"§aON":"§bOFF",()->{draft.resetTime=!draft.resetTime;show(2);});
-            button(12,239,78,"이전",()->show(1));
-            button(94,239,178,"§a§l게임 시작 (3초)",this::confirm);
+            button(12,251,78,"이전",()->show(1));
+            startButton=addRenderableWidget(Button.builder(Component.literal("게임 시작 (3초)"),b->confirm())
+                    .bounds(x+94,y+251,178,19).build());
+            updateStartButton();
+        } else if(page==3){
+            button(16,155,252,"계속하기",this::onClose);
+            button(16,178,252,"§e재시작",()->show(5));
+            button(16,201,252,"게임 종료",()->{send.accept("stop");onClose();});
+        } else if(page==5){
+            button(16,184,78,"이전",()->show(3));
+            button(98,184,170,"§a재시작 (3초)",()->{send.accept("restart");onClose();});
         } else {
             button(16,161,252,"계속하기",this::onClose);
-            button(16,184,252,page==3?"게임 종료":"시작 취소",()->{send.accept(page==3?"stop":"cancel");onClose();});
+            if(page==4 || draft.stage==Session.Stage.RELOCATING)
+                button(16,184,252,page==4?"시작 취소":"재시작 취소",()->{send.accept("cancel");onClose();});
+            else button(16,184,252,"게임 종료",()->{send.accept("stop");onClose();});
         }
     }
-    private int panelHeight(){return page==2?268:214;}
+    private void updateStartButton(){
+        if(startButton==null)return;
+        boolean failed=preparationFailed.getAsBoolean(),ready=prepared.getAsBoolean();
+        startButton.active=ready||failed;
+        startButton.setMessage(Component.literal(ready?"§a§l게임 시작 (3초)":failed?"마이크 없이 시작 (3초)":"음성 인식 준비 중"));
+    }
+    @Override public void tick(){super.tick();updateStartButton();}
+    private int panelHeight(){return page==2?280:page==3?231:214;}
     // In-game pixel illustration: the same ore disappears from the stone wall after speech.
     private void example(GuiGraphicsExtractor g){
         int top=y+47;
@@ -142,7 +168,7 @@ final class ChallengeScreen extends Screen {
             line(g,105,"마이크",WHITE);
             if(draft.target.blocks()){
                 line(g,123,"블록 아이템 드롭",WHITE);
-                line(g,134,"음성 삭제 시 전리품 "+(draft.drops?"생성":"없음"),MINT);
+                line(g,134,(draft.drops?"음성 드랍 15초 후 소멸":"음성 삭제 시 전리품 없음"),MINT);
                 line(g,151,"특수 블록 보호",WHITE);
                 line(g,162,draft.protect?"상자·화로 등 보호":"상자·화로도 삭제 가능",0xffffbe84);
             }else line(g,128,"개인 인벤토리와 장비를 대상으로 합니다.",MINT);
@@ -150,6 +176,17 @@ final class ChallengeScreen extends Screen {
             line(g,190,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
             line(g,207,"시작 시 시간 초기화",WHITE);
             line(g,218,draft.resetTime?"월드 시간 초기화 (모든 플레이어에 적용)":"현재 월드 시간 유지",draft.resetTime?0xffff9379:MINT);
+            line(g,236,preparationStatus.get(),preparationFailed.getAsBoolean()?0xffff9379:prepared.getAsBoolean()?MINT:0xffffbe84);
+        } else if(page==5){
+            line(g,96,"§l새로운 위치에서 재시작",MINT);
+            line(g,112,"현재 위치 기준 5,000~20,000블록 이동",WHITE);
+            line(g,125,"안전한 지면을 찾아 개인 스폰포인트 변경",WHITE);
+            line(g,138,"기존 월드와 건축물은 유지됩니다.",WHITE);
+            line(g,153,"이동 후 시작 화면으로 돌아갑니다.",MINT);
+            line(g,166,"인벤토리·시간은 다시 시작할 때 설정합니다.",WHITE);
+        } else if(page==6){
+            line(g,100,draft.stage==Session.Stage.RELOCATING?"새로운 시작 위치 탐색 중":"안전한 리스폰 위치 탐색 중",MINT);
+            line(g,116,"위치가 확정될 때까지 음성 삭제를 중지합니다.",WHITE);
         } else {
             line(g,100,page==3?"챌린지 진행 중":"카운트다운 중",MINT);
             line(g,113,"삭제 대상: "+target(),WHITE);

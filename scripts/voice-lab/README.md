@@ -8,3 +8,17 @@
 - Compare exact expected ID sets, misses, wrong-target (any unexpected ID), partial, negative controls, unsupported gold. A correct result requires matching the full expected set.
 - Promotion requires held-out human speakers and real gameplay FPS/CPU/RAM, no additional wrong deletion compared with baseline, plus improved latency and recall. Synthetic results alone cannot promote a live model.
 - Run GitHub workflow Voice lab (experimental), or generate fixtures with `python scripts/voice-lab/prepare.py build/voice-lab --mc 26.4 --engine espeak`, download the same Vosk zip into build/voice-lab/models, then `gradle voiceBenchmark -PvoiceLabDir=build/voice-lab`. Optionally run zipformer.py first.
+
+## Production adaptive replay (0.6.8-voice-lab.5)
+Live gameplay and ordinary microphone test now share the same causal 10 ms adaptive gate and guarded final-word consensus. The lab/shortlab paths are still diagnostic only. The input gate uses a rolling lower quantile with an onset and release margin, 120 ms pre-roll, and 220/320 ms trailing quiet (short/ordinary); it gates the decoder instead of modifying the original voiced PCM. No additional recognition model is shipped. Existing SenseVoice remains optional and is called only for uncertain isolated words. A conflicting accepted target is held, never redirected to another deletion command.
+
+For local private audio, place the official Korean translation JSON at `build/voice-lab/ko_kr.json` and the verified model in `build/voice-lab/models`, then run
+`gradle voiceLiveReplay -PvoicePcmFile=/absolute/private/recording.wav -PvoiceReplayMode=hybrid`
+(or `vosk`). Input must be signed little-endian 16 kHz mono PCM. The replay feeds the actual LIVE microphone worker via a voiceLab-only virtual capture line, prints accepted decisions and elapsed wall time (including model initialization), and never calls game/network deletion. Keep recordings and transcript outputs private; do not add them to the repository. These are offline processing/endpointer metrics, not end-to-end gameplay latency or measured word accuracy without reference labels.
+
+
+## Production replay (0.6.8-voice-lab.7)
+
+The live path now prepares native decoders at world entry, before opening a capture line. The private voiceLiveReplay utility checks that preflight completes with the virtual device closed and no PCM consumed, then activates that same prepared worker. Its frame_cpu_ms is the wall time from the decision frame being read to publishing the accepted result; add it to end_ms minus labelled speech end for an approximate offline decision delay. This excludes physical device buffering, game/client dispatch and block deletion. No private recording is committed.
+
+The release keeps the same model files and normal phrase grammar. A 160ms pre-roll, frozen onset noise floor and 180ms retained trailing audio protect short syllables. Existing 220/320ms endpoint timers remain. Exact short-word disagreement is resolved using independent SenseVoice and Vosk evidence; low-evidence recovery for 돌/물/문/눈 requires a second tighter SenseVoice view and is only attempted when both Vosk results are weak. This does not guarantee correctness; in particular, correlated independent-model errors can still erase a wrong target.

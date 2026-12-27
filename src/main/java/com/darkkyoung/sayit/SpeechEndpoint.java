@@ -10,7 +10,7 @@ final class SpeechEndpoint {
     private static final int SHORT_MIN_MS=20, SHORT_MAX_MS=400, WINDOW_BYTES=320;
     private final boolean experimental;
     SpeechEndpoint(){this(false);}
-    // Only the isolated benchmark opts in; production uses the original timings.
+    // Diagnostic mode may opt in globally; live mode opts in only for a target partial.
     SpeechEndpoint(boolean experimental){this.experimental=experimental;}
     private int speechMs, quietMs;
     private final float[] history=new float[100];
@@ -84,13 +84,14 @@ final class SpeechEndpoint {
             }
         }
     }
-    boolean ready(boolean hasPartial) {
+    boolean ready(boolean hasPartial) { return ready(hasPartial,false); }
+    boolean ready(boolean hasPartial,boolean fastTargetPartial) {
         // Preserve the ordinary build-10 timings. The added path only broadens
         // detection; finalized nonempty Vosk text is still required for deletion.
         boolean normalReady=hasPartial ? speechMs>=40 && quietMs>=QUIET_MS
             : speechMs>=80 && quietMs>=SHORT_FALLBACK_MS;
         boolean shortReady=shortActive && !shortTooLong && shortSpeechMs>=SHORT_MIN_MS
-            && shortQuietMs>=(experimental?(hasPartial?200:240):(hasPartial?QUIET_MS:SHORT_FALLBACK_MS));
+            && shortQuietMs>=((experimental||fastTargetPartial)?(hasPartial?200:240):(hasPartial?QUIET_MS:SHORT_FALLBACK_MS));
         return normalReady || shortReady;
     }
     void reset(){
