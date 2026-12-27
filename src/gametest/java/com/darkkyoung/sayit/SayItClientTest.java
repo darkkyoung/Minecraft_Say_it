@@ -141,7 +141,7 @@ public class SayItClientTest implements FabricClientGameTest {
         });
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
     }
-    private static void assertEffect(net.minecraft.server.level.ServerPlayer p,
+    private static void assertEffect(net.minecraft.world.entity.LivingEntity p,
                                      net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect,int amplifier){
         var instance=p.getEffect(effect);
         if(instance==null || instance.getAmplifier()!=amplifier || instance.getDuration()!=-1)
@@ -225,6 +225,53 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitTicks(4);
             world.getServer().runOnServer(server->assertEffect(server.getPlayerList().getPlayers().getFirst(),
                 net.minecraft.world.effect.MobEffects.HASTE,6));
+            // Reproduce the previous remove/add path without modifying the production
+            // command: record whether 20 -> 50 synced and changed actual mining progress.
+            for(int level:new int[]{20,50}){
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.removeEffect(net.minecraft.world.effect.MobEffects.HASTE);
+                    p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.HASTE,-1,level-1,false,false,true));
+                });
+                context.waitTicks(6);
+                context.runOnClient(mc->{
+                    var effect=mc.player.getEffect(net.minecraft.world.effect.MobEffects.HASTE);
+                    float progress=Blocks.OBSIDIAN.defaultBlockState().getDestroyProgress(mc.player,mc.level,mc.player.blockPosition());
+                    System.out.println("SayIt legacy haste probe: requested="+level
+                        +" client="+(effect==null?"missing":effect.getAmplifier()+1)+" progress="+progress);
+                });
+            }
+            // New real command path, no off required between consecutive levels.
+            // Compare vanilla block damage per tick on obsidian, where both
+            // levels remain below the instant-break threshold.
+            float[] clientProgress=new float[3],serverProgress=new float[3];
+            int[] levels={20,50,20};
+            for(int i=0;i<levels.length;i++){
+                final int idx=i,level=levels[i];
+                context.runOnClient(mc->mc.player.connection.sendCommand("test mining "+level));
+                context.waitTicks(6);
+                context.runOnClient(mc->{
+                    assertEffect(mc.player,net.minecraft.world.effect.MobEffects.HASTE,level-1);
+                    clientProgress[idx]=Blocks.OBSIDIAN.defaultBlockState().getDestroyProgress(mc.player,mc.level,mc.player.blockPosition());
+                });
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.HASTE,level-1);
+                    serverProgress[idx]=Blocks.OBSIDIAN.defaultBlockState().getDestroyProgress(p,p.level(),p.blockPosition());
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                });
+            }
+            for(float[] progress:List.of(clientProgress,serverProgress)){
+                if(!(progress[0]>0 && progress[1]>progress[0]*1.5f
+                    && Math.abs(progress[2]-progress[0])<progress[0]*0.05f))
+                    throw new AssertionError("Haste 20 -> 50 -> 20 did not immediately change mining progress: "+java.util.Arrays.toString(progress));
+            }
+            System.out.println("SayIt repeated haste level and mining progress passed: client="
+                +java.util.Arrays.toString(clientProgress)+" server="+java.util.Arrays.toString(serverProgress));
+            // Restore the earlier fixture for the selective-off tests.
+            context.runOnClient(mc->mc.player.connection.sendCommand("test mining 7"));
+            context.waitTicks(5);
             for(int i=0;i<testPresetNames.size();i++){
                 final int selected=i;
                 context.runOnClient(mc->mc.player.connection.sendCommand("test off "+testPresetNames.get(selected)));
