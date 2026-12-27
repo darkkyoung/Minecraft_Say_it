@@ -14,12 +14,18 @@ final class ChallengeScreen extends Screen {
     private final Consumer<String> send;
     private final Session draft=new Session();
     private final String toggle,push;
+    private final java.util.function.BooleanSupplier prepared, preparationFailed;
+    private final java.util.function.Supplier<String> preparationStatus;
+    private Button startButton;
     private int x,y,page;
-    ChallengeScreen(String state,Consumer<String> send,String toggle,String push){
+    ChallengeScreen(String state,Consumer<String> send,String toggle,String push,
+                    java.util.function.BooleanSupplier prepared,java.util.function.BooleanSupplier preparationFailed,
+                    java.util.function.Supplier<String> preparationStatus){
         super(Component.literal("Say It!"));
         this.send=send;
         this.toggle=toggle;
         this.push=push;
+        this.prepared=prepared;this.preparationFailed=preparationFailed;this.preparationStatus=preparationStatus;
         if(state.startsWith("menu/")){
             String[] a=state.split("/");
             draft.stage=Session.Stage.valueOf(a[1]);
@@ -43,6 +49,7 @@ final class ChallengeScreen extends Screen {
         return switch(draft.target){case BLOCKS->"블록"; case ITEMS->"아이템"; case BOTH->"블록 + 아이템";};
     }
     private void confirm(){
+        if(!prepared.getAsBoolean()&&!preparationFailed.getAsBoolean())return;
         send.accept("setup");
         send.accept(""+draft.size);
         send.accept(draft.target.name().toLowerCase(java.util.Locale.ROOT));
@@ -55,6 +62,7 @@ final class ChallengeScreen extends Screen {
         onClose();
     }
     @Override protected void init(){
+        startButton=null;
         x=(width-284)/2;
         y=(height-panelHeight())/2;
         if(page==0){
@@ -80,8 +88,10 @@ final class ChallengeScreen extends Screen {
             }
             button(208,179,64,draft.clearInventory?"§aON":"§bOFF",()->{draft.clearInventory=!draft.clearInventory;show(2);});
             button(208,207,64,draft.resetTime?"§aON":"§bOFF",()->{draft.resetTime=!draft.resetTime;show(2);});
-            button(12,239,78,"이전",()->show(1));
-            button(94,239,178,"§a§l게임 시작 (3초)",this::confirm);
+            button(12,251,78,"이전",()->show(1));
+            startButton=addRenderableWidget(Button.builder(Component.literal("게임 시작 (3초)"),b->confirm())
+                    .bounds(x+94,y+251,178,19).build());
+            updateStartButton();
         } else if(page==3){
             button(16,155,252,"계속하기",this::onClose);
             button(16,178,252,"§e재시작",()->show(5));
@@ -96,7 +106,14 @@ final class ChallengeScreen extends Screen {
             else button(16,184,252,"게임 종료",()->{send.accept("stop");onClose();});
         }
     }
-    private int panelHeight(){return page==2?268:page==3?231:214;}
+    private void updateStartButton(){
+        if(startButton==null)return;
+        boolean failed=preparationFailed.getAsBoolean(),ready=prepared.getAsBoolean();
+        startButton.active=ready||failed;
+        startButton.setMessage(Component.literal(ready?"§a§l게임 시작 (3초)":failed?"마이크 없이 시작 (3초)":"음성 인식 준비 중"));
+    }
+    @Override public void tick(){super.tick();updateStartButton();}
+    private int panelHeight(){return page==2?280:page==3?231:214;}
     // In-game pixel illustration: the same ore disappears from the stone wall after speech.
     private void example(GuiGraphicsExtractor g){
         int top=y+47;
@@ -159,6 +176,7 @@ final class ChallengeScreen extends Screen {
             line(g,190,draft.clearInventory?"소지품과 장비 전체 삭제":"기존 소지품과 장비 유지",draft.clearInventory?0xffff9379:MINT);
             line(g,207,"시작 시 시간 초기화",WHITE);
             line(g,218,draft.resetTime?"월드 시간 초기화 (모든 플레이어에 적용)":"현재 월드 시간 유지",draft.resetTime?0xffff9379:MINT);
+            line(g,236,preparationStatus.get(),preparationFailed.getAsBoolean()?0xffff9379:prepared.getAsBoolean()?MINT:0xffffbe84);
         } else if(page==5){
             line(g,96,"§l새로운 위치에서 재시작",MINT);
             line(g,112,"현재 위치 기준 5,000~20,000블록 이동",WHITE);

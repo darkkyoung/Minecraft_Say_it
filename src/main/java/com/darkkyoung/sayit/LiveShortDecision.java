@@ -9,10 +9,10 @@ final class LiveShortDecision {
     private static final double AGREEMENT_THRESHOLD=.95, CONFUSION_THRESHOLD=.98;
     // Exact, bounded confusions only; never substring-match conversational words.
     private static final Map<String,Set<String>> CONFUSIONS=Map.of(
-        "돌",Set.of("돈","톨","둘","덜"),
-        "문",Set.of("분","몸","먼"),
-        "물",Set.of("울","뭘","묻"),
-        "눈",Set.of("눌","늘","넌","누"),
+        "돌",Set.of("돈","톨","둘","덜","달","독","동"),
+        "문",Set.of("분","몸","먼","온","운"),
+        "물",Set.of("울","뭘","묻","불","풀","몰"),
+        "눈",Set.of("눌","늘","넌","누","논","놀"),
         "흙",Set.of("흑"),
         "철",Set.of("틀","털","칠"),
         "금",Set.of("급","굼","검","김"),
@@ -29,6 +29,75 @@ final class LiveShortDecision {
         if (!primary.isEmpty()) return false;
         if (raw.isBlank()) return target(partial);
         return CONFUSIONS.values().stream().anyMatch(words->words.contains(raw.strip()));
+    }
+
+    private static boolean neighbor(String text) {
+        return CONFUSIONS.values().stream().anyMatch(words->words.contains(text.strip()));
+    }
+
+    // A constrained grammar can emit 1.0 for a wrong word. Never skip the independent
+    // acoustic model just because either Vosk decoder reports high confidence.
+    static boolean verify(String raw,String partial,ShortLabDecision.Reading narrow,boolean matched,double confidence) {
+        return target(raw)||target(partial)||target(narrow.word())||neighbor(raw)
+                || !matched || confidence<.78;
+    }
+
+    /** Exact independent confirmation or conservative abstention; never fuzzy-match a second model. */
+    static String select(String raw,String partial,boolean matched,double confidence,
+                         ShortLabDecision.Reading narrow,String second,boolean independentAvailable) {
+        String broad=VoiceLabDecision.canonical(raw.strip());
+        String other=VoiceLabDecision.canonical(narrow.word().strip());
+        String independent=VoiceLabDecision.canonical(second.strip());
+        boolean reliableNarrow=narrow.confidence()>=.60;
+        boolean narrowTarget=target(other)&&reliableNarrow;
+        boolean broadTarget=target(broad);
+        boolean agree=broad.equals(other)&&reliableNarrow&&confidence>=.40;
+        if(independentAvailable && independent.matches("[가-힣]+(?: [가-힣]+)*")) {
+            if(target(independent) && narrowTarget && independent.equals(other)) {
+                // Two acoustically different models agree; can correct even a high-confidence
+                // wrong broad single-syllable match, provided this is the bounded short-word path.
+                return independent.equals(broad)&&matched?raw:independent;
+            }
+            if(matched && broad.equals(independent)) return raw;
+            // Independent Korean speech contradicts the proposed deletion. Don't erase the
+            // competing word merely because Vosk's constrained grammar is confident.
+            if(broadTarget || narrowTarget || target(independent)) return "";
+        }
+        // No usable independent speech (offline, unsupported platform, timeout, non-Korean).
+        // Preserve strong original matches, but do not choose between conflicting target decodes.
+        if(matched) {
+            if(narrowTarget && !broad.equals(other) && narrow.confidence()>=.88)return "";
+            return confidence>=.78||agree?raw:"";
+        }
+        // A single recognizer cannot recover a competing word from a blank input.
+        return decide(raw,partial,false,narrow)==Action.RECOVER?other:"";
+    }
+
+    /** Only called for a <=650ms, 2–3 syllable single token; preserve ordinary words
+     * unless the narrow and independent models agree it was a different single syllable. */
+    static String selectBriefFragment(String raw,boolean matched,ShortLabDecision.Reading narrow,
+                                      String second,boolean independentAvailable) {
+        String other=VoiceLabDecision.canonical(narrow.word().strip());
+        String independent=VoiceLabDecision.canonical(second.strip());
+        if(independentAvailable && independent.matches("[가-힣]")){
+            if(other.equals(independent)&&narrow.confidence()>=.60)
+                return target(independent)?independent:"";
+            if(target(independent)) return ""; // ambiguous potential destructive mismatch
+        }
+        return matched?raw:"";
+    }
+
+    // A second view is a last resort only when BOTH Vosk readings are weak.
+    // It is restricted to the four repeatedly reported failure words.
+    static boolean weakRecoveryCandidate(String raw,double broadConfidence,ShortLabDecision.Reading narrow,String second) {
+        return (raw.isBlank() || raw.strip().matches("[가-힣]{1,3}"))
+                && broadConfidence<.65 && narrow.confidence()<.60
+                && Set.of("돌","물","문","눈").contains(second.strip());
+    }
+
+    static boolean repeatedShortVeto(String raw,ShortLabDecision.Reading narrow,String second) {
+        return raw.strip().matches("[가-힣]{2,3}") && narrow.confidence()<.60
+                && neighbor(second) && !target(second);
     }
 
     static Action decide(String raw, String partial, boolean primaryMatched, ShortLabDecision.Reading narrow) {

@@ -389,7 +389,7 @@ public final class SayIt implements ModInitializer {
             case "confirm" -> {if(s.confirm()){
                 previousMode.put(p.getUUID(),p.gameMode.getGameModeForPlayer());
                 p.setGameMode(GameType.ADVENTURE);
-                state(p,"countdown");title(p,"§e§l3");
+                state(p,"countdown/"+s.target);title(p,"§e§l3");
             }}
             case "stop" -> {if(s.running()||s.stage==Session.Stage.RELOCATING||s.stage==Session.Stage.RECOVERING){
                 closeMove(p.getUUID());

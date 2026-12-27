@@ -15,3 +15,10 @@ Live gameplay and ordinary microphone test now share the same causal 10 ms adapt
 For local private audio, place the official Korean translation JSON at `build/voice-lab/ko_kr.json` and the verified model in `build/voice-lab/models`, then run
 `gradle voiceLiveReplay -PvoicePcmFile=/absolute/private/recording.wav -PvoiceReplayMode=hybrid`
 (or `vosk`). Input must be signed little-endian 16 kHz mono PCM. The replay feeds the actual LIVE microphone worker via a voiceLab-only virtual capture line, prints accepted decisions and elapsed wall time (including model initialization), and never calls game/network deletion. Keep recordings and transcript outputs private; do not add them to the repository. These are offline processing/endpointer metrics, not end-to-end gameplay latency or measured word accuracy without reference labels.
+
+
+## Production replay (0.6.8-voice-lab.7)
+
+The live path now prepares native decoders at world entry, before opening a capture line. The private voiceLiveReplay utility checks that preflight completes with the virtual device closed and no PCM consumed, then activates that same prepared worker. Its frame_cpu_ms is the wall time from the decision frame being read to publishing the accepted result; add it to end_ms minus labelled speech end for an approximate offline decision delay. This excludes physical device buffering, game/client dispatch and block deletion. No private recording is committed.
+
+The release keeps the same model files and normal phrase grammar. A 160ms pre-roll, frozen onset noise floor and 180ms retained trailing audio protect short syllables. Existing 220/320ms endpoint timers remain. Exact short-word disagreement is resolved using independent SenseVoice and Vosk evidence; low-evidence recovery for 돌/물/문/눈 requires a second tighter SenseVoice view and is only attempted when both Vosk results are weak. This does not guarantee correctness; in particular, correlated independent-model errors can still erase a wrong target.
