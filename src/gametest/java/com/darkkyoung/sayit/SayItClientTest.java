@@ -209,7 +209,7 @@ public class SayItClientTest implements FabricClientGameTest {
             var exploreEffects=List.of(net.minecraft.world.effect.MobEffects.SPEED,
                 net.minecraft.world.effect.MobEffects.DOLPHINS_GRACE,net.minecraft.world.effect.MobEffects.JUMP_BOOST);
             var groups=List.of(miningEffects,combatEffects,exploreEffects);
-            var names=List.of("mining","combat","explore");
+            var testPresetNames=List.of("mining","combat","explore");
             world.getServer().runOnServer(server->{
                 var p=server.getPlayerList().getPlayers().getFirst();
                 for(var effect:miningEffects)assertEffect(p,effect,6);
@@ -225,9 +225,9 @@ public class SayItClientTest implements FabricClientGameTest {
             context.waitTicks(4);
             world.getServer().runOnServer(server->assertEffect(server.getPlayerList().getPlayers().getFirst(),
                 net.minecraft.world.effect.MobEffects.HASTE,6));
-            for(int i=0;i<names.size();i++){
+            for(int i=0;i<testPresetNames.size();i++){
                 final int selected=i;
-                context.runOnClient(mc->mc.player.connection.sendCommand("test off "+names.get(selected)));
+                context.runOnClient(mc->mc.player.connection.sendCommand("test off "+testPresetNames.get(selected)));
                 context.waitTicks(5);
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
