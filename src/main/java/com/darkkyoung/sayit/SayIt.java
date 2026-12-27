@@ -6,7 +6,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import static net.minecraft.commands.Commands.literal;
 import static net.minecraft.commands.Commands.argument;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.core.BlockPos;
@@ -55,9 +55,9 @@ public final class SayIt implements ModInitializer {
             for(String preset:TestEffects.PRESETS){
                 root.then(literal(preset)
                     .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset))
-                    .then(argument("level",IntegerArgumentType.integer(TestEffects.MIN_LEVEL,TestEffects.MAX_LEVEL))
+                    .then(argument("level",IntegerArgument.integer(TestEffects.MIN_LEVEL,TestEffects.MAX_LEVEL))
                         .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset,
-                                IntegerArgumentType.getInteger(ctx,"level")))));
+                                IntegerArgument.getInteger(ctx,"level")))));
                 off.then(literal(preset).executes(ctx->TestEffects.remove(ctx.getSource().getPlayerOrException(),preset)));
             }
             dispatcher.register(root.then(off));
