@@ -15,7 +15,7 @@ public final class DropScope {
     public static boolean active(){return Boolean.TRUE.equals(SILENT.get());}
     public static boolean voiceDrop(){return Boolean.TRUE.equals(VOICE.get());}
     public static boolean suppressParticles(){return active()||voiceDrop();}
-    public static boolean isVoiceDrop(ItemEntity item){return item.getTags().contains(VOICE_TAG);}
+    public static boolean isVoiceDrop(ItemEntity item){return item.entityTags().contains(VOICE_TAG);}
     public static boolean markVoiceDrop(ItemEntity item){return item.addTag(VOICE_TAG);}
 
     // Only on the calling thread, only during this synchronous neighbor update chain.
