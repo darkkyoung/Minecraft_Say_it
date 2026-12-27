@@ -153,23 +153,20 @@ public class SayItClientTest implements FabricClientGameTest {
         } catch(java.io.IOException e) {
             throw new AssertionError("HUD shortcut icon cannot be read",e);
         }
+        // Observe the actual Fabric command-registration callbacks, which
+        // expose the dispatchers directly in both supported game versions.
+        var clientRegistered=new java.util.concurrent.atomic.AtomicBoolean();
+        var serverRegistered=new java.util.concurrent.atomic.AtomicBoolean();
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->
+            clientRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null)));
+        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher,access,environment)->
+            serverRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null)));
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
-            // Verify registration on both dispatchers, then exercise every
-            // preset's server request and inspect actual Minecraft effect instances.
-            context.runOnClient(mc->{
-                var dispatcher=net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.getActiveDispatcher();
-                if(dispatcher==null)throw new AssertionError("Missing client commands");
-                for(String preset:TestEffects.PRESETS)
-                    if(dispatcher.findNode(List.of("test",preset))==null)
-                        throw new AssertionError("Missing /test "+preset);
-            });
-            world.getServer().runOnServer(server->{
-                for(String preset:TestEffects.PRESETS)
-                    if(server.getCommands().getDispatcher().findNode(List.of("test",preset))==null)
-                        throw new AssertionError("Missing server /test "+preset);
-            });
+            context.waitFor(mc->clientRegistered.get()&&serverRegistered.get());
+            // Exercise every preset's server request and inspect actual
+            // Minecraft effect instances rather than only the selected options.
             for(String preset:TestEffects.PRESETS){
                 world.getServer().runOnServer(server->{
                     var p=server.getPlayerList().getPlayers().getFirst();
