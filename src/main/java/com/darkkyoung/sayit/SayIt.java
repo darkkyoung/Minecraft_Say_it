@@ -3,6 +3,8 @@ package com.darkkyoung.sayit;
 import java.util.*;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import static net.minecraft.commands.Commands.literal;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.core.BlockPos;
@@ -43,6 +45,14 @@ public final class SayIt implements ModInitializer {
 
     public void onInitialize() {
         SafeSpawn.register();
+        CommandRegistrationCallback.EVENT.register((dispatcher,registryAccess,environment)->{
+            var root=literal("test").requires(source->source.getEntity() instanceof ServerPlayer p&&allowed(p));
+            for(String preset:TestEffects.PRESETS)
+                root.then(literal(preset)
+                    .requires(source->source.getEntity() instanceof ServerPlayer p&&allowed(p))
+                    .executes(ctx->TestEffects.apply(ctx.getSource().getPlayerOrException(),preset)));
+            dispatcher.register(root);
+        });
         ServerPlayerEvents.AFTER_RESPAWN.register((old,p,alive)->{if(!alive) recover(old,p);});
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
             if(!(entity instanceof ServerPlayer p)) return true;
@@ -415,6 +425,7 @@ public final class SayIt implements ModInitializer {
     private void action(ServerPlayer p,String key) {
         if(!allowed(p)) {tell(p,"월드 소유자 또는 게임 관리자만 사용할 수 있습니다.");return;}
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
+        if(key.startsWith("test-")){TestEffects.apply(p,key.substring("test-".length()));return;}
         var s=sessions.computeIfAbsent(p.getUUID(),id->new Session());
         if(key.startsWith("restart-yes-")){answerRestart(p,s,key.substring("restart-yes-".length()),true);return;}
         if(key.startsWith("restart-no-")){answerRestart(p,s,key.substring("restart-no-".length()),false);return;}

@@ -94,6 +94,15 @@ public final class SayItClient implements ClientModInitializer {
                 if(wasRelocating&&relocationMuted) mic.mute(true);
             }
         });
+        // The development game can have a vanilla /test root with an OP-only
+        // predicate. Use the same server-authorized request as /sayit for a
+        // local world owner, including singleplayer worlds with cheats disabled.
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->{
+            var root=literal("test");
+            for(String preset:TestEffects.PRESETS)
+                root.then(literal(preset).executes(c->session("test-"+preset)));
+            dispatcher.register(root);
+        });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher,context)->
             dispatcher.register(literal("sayit")
                 .executes(c->session("menu"))
