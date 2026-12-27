@@ -77,8 +77,12 @@ public sealed class Downloads : IDisposable
     }
     public async Task Download(Payload file, string destination, IProgress<double>? progress = null, CancellationToken ct = default)
     {
+        // The Korean model and mod are sizeable. A fixed three-minute wall-clock
+        // limit rejects healthy connections under ordinary low download speeds.
+        // Keep a generous total budget but separately bound a stalled read.
+        var caller = ct;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        deadline.CancelAfter(TimeSpan.FromMinutes(20));
         ct = deadline.Token;
         SafePaths.NoLinks(destination);
         using var response = await Get(file.Url, ct);
@@ -92,8 +96,13 @@ public sealed class Downloads : IDisposable
                 var buffer = new byte[65536];
                 long total = 0;
                 int n;
-                while ((n = await input.ReadAsync(buffer, ct)) > 0)
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                while (true)
                 {
+                    idle.CancelAfter(TimeSpan.FromMinutes(2));
+                    n = await input.ReadAsync(buffer, idle.Token);
+                    idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                    if (n == 0) break;
                     total += n;
                     if (total > file.Size) throw new InvalidDataException("다운로드 파일 크기 초과");
                     await output.WriteAsync(buffer.AsMemory(0, n), ct);
@@ -103,6 +112,11 @@ public sealed class Downloads : IDisposable
                 output.Flush(true);
             }
             Verify(destination, file.Size, file.Sha256);
+        }
+        catch (OperationCanceledException e) when (!caller.IsCancellationRequested)
+        {
+            if (File.Exists(destination)) File.Delete(destination);
+            throw new IOException($"다운로드 시간 제한 초과: {file.Name}. 연결을 확인한 뒤 다시 시도해 주세요.", e);
         }
         catch { if (File.Exists(destination)) File.Delete(destination); throw; }
     }

@@ -41,7 +41,10 @@ if (args.Length>0 && args[0]=="--online") {
         string scratch=Directory.CreateTempSubdirectory("SayIt-Online-").FullName;
         try {
             var inst=Prepare(scratch,current);
-            await new Installer(d,()=>{}).Install(inst,current);
+            string? previousStage=null;
+            await new Installer(d,()=>{}).Install(inst,current,new InlineProgress<InstallProgress>(progress=>{
+                if(progress.Stage!=previousStage){Console.WriteLine(progress.Stage);previousStage=progress.Stage;}
+            }));
             Check(inst.Healthy(current),"online install");
             Console.WriteLine("Online release verified including all real downloads");
         } finally { Directory.Delete(scratch,true); }

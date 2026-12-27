@@ -1,0 +1,98 @@
+name: Say It v1.0.0 installer reliability
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/installer-maintenance.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sayit-installer-maintenance
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['26.4', '26.4.1']
+    name: Public installation (Minecraft ${{ matrix.mc }})
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the exact v1.0.0 installer maintenance source
+        shell: pwsh
+        run: |
+          if (!(Select-String -Path gradle.properties -Pattern '^version=1\.0\.0$')) { throw 'This maintenance workflow is only for v1.0.0' }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Real public installs of both v1.0.0 targets
+        shell: pwsh
+        run: |
+          dotnet run --project launcher/Tests -c Release -- --online "${{ matrix.mc }}" --install 1.0.0
+          if ($LASTEXITCODE -ne 0) { throw 'Public install verification failed' }
+      - if: matrix.mc == '26.4'
+        run: dotnet run --project launcher/Tests -c Release -- --appearance
+      - if: matrix.mc == '26.4'
+        run: dotnet publish launcher/App -c Release -p:DebugType=None -p:DebugSymbols=false -o publish
+      - name: Execute the self-contained installer
+        if: matrix.mc == '26.4'
+        shell: pwsh
+        run: |
+          $app=Start-Process ./publish/SayIt-Setup.exe -ArgumentList '--smoke-test', './launcher-preview' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'UI timed out' }
+          if ($app.ExitCode -ne 0) { throw "WPF smoke test failed $($app.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: matrix.mc == '26.4'
+        with:
+          name: verified-installer-reliability
+          path: publish/SayIt-Setup.exe
+          if-no-files-found: error
+  publish:
+    needs: qualify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-installer-reliability
+      - name: Replace only the v1.0.0 installer and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v1.0.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,body > release.json
+          jq -e '.isDraft == false and .isPrerelease == false' release.json
+          sha256sum SayIt-Setup.exe > SHA256SUMS.txt
+          gh release upload v1.0.0 SayIt-Setup.exe SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          jq -r '.body' release.json > notes.md
+          printf '\n\n### 설치기 안정성 보완\n느린 인터넷에 대한 다운로드 시간 제한을 개선했습니다. 게임 모드 및 버전별 JAR은 변경하지 않았습니다.\n설치기 소스 커밋: %s\n' "$GITHUB_SHA" >> notes.md
+          gh release edit v1.0.0 --notes-file notes.md --repo "$GITHUB_REPOSITORY"
+          mkdir public
+          gh release download v1.0.0 --pattern SayIt-Setup.exe --pattern SHA256SUMS.txt --dir public --repo "$GITHUB_REPOSITORY"
+          cd public
+          sha256sum -c SHA256SUMS.txt
+  verify-exe:
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Execute the public installer and verify SHA-256
+        shell: pwsh
+        run: |
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.0"
+          Invoke-WebRequest "$url/SayIt-Setup.exe" -OutFile SayIt-Setup.exe
+          Invoke-WebRequest "$url/SHA256SUMS.txt" -OutFile SHA256SUMS.txt
+          $expected=(Get-Content SHA256SUMS.txt -First 1).Split(' ')[0]
+          $actual=(Get-FileHash SayIt-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw 'Public installer SHA256 mismatch' }
+          $app=Start-Process ./SayIt-Setup.exe -ArgumentList '--smoke-test', './public-preview' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'UI timed out' }
+          if ($app.ExitCode -ne 0) { throw "Public WPF smoke failed $($app.ExitCode)" }
+          Write-Host "Public installer SHA256: $actual"

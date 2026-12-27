@@ -22,6 +22,10 @@ if __name__ == "__main__":
     if event == "schedule":
         latest = release(metadata("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"), "")["id"]
     targets = choose_targets(event, os.environ.get("REQUESTED_MC", "").strip(), latest)
+    if event == "push" and all(published(mc, version) for mc in BASE):
+        # Official mod versions are immutable. Installer-only maintenance has its
+        # own gated pipeline and may update the EXE without rebuilding game JARs.
+        targets = []
     if event == "schedule" and published(latest, version):
         targets = []
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
