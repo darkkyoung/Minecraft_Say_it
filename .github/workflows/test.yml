@@ -52,6 +52,7 @@ jobs:
           gradle downloadAssets --no-daemon
           xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon | tee client.log
           grep -F 'SayIt Korean client roundtrip passed' client.log
+          grep -F 'SayIt dedicated server permission, revocation and reconnect passed' client.log
       - name: Upload tested mod (manual testing only)
         uses: actions/upload-artifact@v4
         with:

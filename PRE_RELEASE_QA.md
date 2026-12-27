@@ -1,5 +1,5 @@
 # Say It! — pre-release QA (.14)
- 
+
 Target: Minecraft 26.4 and 26.4.1 with their respective Fabric versions and Java 25. This is a development candidate on voice-kws-real; do not publish a stable release until the checks below pass.
 
 ## Scope and changes
@@ -16,6 +16,7 @@ Target: Minecraft 26.4 and 26.4.1 with their respective Fabric versions and Java
 - Unit: request flood, player-specific rate limits, server-global rate limit, counter wrap/reset, existing session/recognition/HUD tests.
 - Dedicated real server GameTest: two mock server player identities and inventories, independent settings/restart; two simultaneous 16-cube sweeps (8,192 blocks) with shared time budget, range boundaries, elapsed slice measurements; existing 48-cube dense deletion (110,592 blocks), waterlogging, protection and block boundaries.
 - Real graphical client integrated-server test: existing Korean dictionary/delete roundtrip, UI and drop lifetime, test effects, restart/respawn and new packet burst/recovery and countdown-cancel tests.
+- Real graphical client connected to a localhost dedicated server: non-admin denial, OP authorization, privilege revocation and re-OP, disconnect during countdown, reconnect without stale session.
 - Windows installer and IntelliJ preparation workflow.
 
 ## Remaining manual gates before stable release
