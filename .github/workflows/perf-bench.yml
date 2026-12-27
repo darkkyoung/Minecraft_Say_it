@@ -1,7 +1,7 @@
-name: Say It version comparison
+name: Say It drop load and native memory profile
 on:
   push:
-    branches: [benchmark/sayit-13-vs-14]
+    branches: [benchmark/sayit-drop-profile]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
       matrix:
         mc: ['26.4', '26.4.1']
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       MC: ${{ matrix.mc }}
     steps:
@@ -29,6 +29,11 @@ jobs:
           ref: 518b3cadc3297a41674eda76def9e5ccc3696589
           path: new
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6d9e9e84de72b2c7a2459cec0f9e45e23b29045b
+          path: candidate
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,9 +41,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.8.0'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+
       - name: Configure runner and identical verified models
         run: |
           set -eux
@@ -47,7 +50,7 @@ jobs:
           mkdir -p "$root/models/sensevoice-small-2024-07-17"
           lscpu; free -m
           sudo apt-get update -qq
-          sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers xvfb espeak-ng
+          sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers xvfb
           curl -fL --retry 3 https://alphacephei.com/vosk/models/vosk-model-small-ko-0.22.zip -o "$root/models/vosk-model-small-ko-0.22.zip"
           echo "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989  $root/models/vosk-model-small-ko-0.22.zip" | sha256sum -c
           url=https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07
@@ -55,14 +58,7 @@ jobs:
           for f in model.int8.onnx tokens.txt; do curl -fL --retry 3 "$url/$f?download=true" -o "$dir/$f"; done
           echo "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51  $dir/model.int8.onnx" | sha256sum -c
           echo "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc  $dir/tokens.txt" | sha256sum -c
-          python -m pip install scipy==1.15.3 numpy==1.26.4 sherpa-onnx==1.13.2
-          if curl -fL --retry 2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-mimic3-ko_KO-kss_low.tar.bz2 -o /tmp/tts.tar.bz2 && tar -xf /tmp/tts.tar.bz2 -C /tmp; then
-            python old/scripts/voice-lab/prepare.py "$root" --mc "$MC" --engine mimic --tts-dir /tmp/vits-mimic3-ko_KO-kss_low || python old/scripts/voice-lab/prepare.py "$root" --mc "$MC" --engine espeak
-          else
-            python old/scripts/voice-lab/prepare.py "$root" --mc "$MC" --engine espeak
-          fi
-          python scripts/perf-bench/concat.py "$root"
-          for v in old new; do
+          for v in old new candidate; do
             python scripts/perf-bench/overlay.py "$v"
             (cd "$v"; GITHUB_EVENT_NAME=workflow_dispatch python3 scripts/target.py)
           done
@@ -70,23 +66,27 @@ jobs:
         run: |
           set -o pipefail
           status=0
-          for ref in old new; do
+          order="old new candidate"
+          if [ "$MC" = "26.4.1" ]; then order="new old candidate"; fi
+          for ref in $order; do
             cd "$GITHUB_WORKSPACE/$ref"
             echo "Measuring $ref $(git rev-parse HEAD)"
-            gradle voiceLiveReplay -PvoiceLabDir="$BENCH_ROOT" -PvoicePcmFile="$BENCH_ROOT/replay.wav" -PvoiceReplayMode=hybrid --no-daemon | tee "$BENCH_ROOT/$ref-voice.log" || status=1
             gradle downloadAssets --no-daemon || status=1
-            LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEO_DRIVER=x11 JAVA_TOOL_OPTIONS='-Drenderpearl.vulkan.allowcpudevice=true' xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon | tee "$BENCH_ROOT/$ref-game.log" || status=1
+            LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEO_DRIVER=x11 JAVA_TOOL_OPTIONS='-Drenderpearl.vulkan.allowcpudevice=true -XX:NativeMemoryTracking=summary' xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX -noreset' gradle runClientGameTest --no-daemon | tee "$BENCH_ROOT/$ref-game.log" || status=1
           done
           exit "$status"
       - name: Summarize observed values
         if: always()
-        run: python scripts/perf-bench/summarize.py "$BENCH_ROOT" | tee "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          for ref in old new candidate; do
+            echo "### $ref" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E 'PERF_(JSON|PREFLIGHT|MIC|COMPLETE)|MEMORY_JSON|DROPS_JSON|EXPIRY_JSON' "$BENCH_ROOT/$ref-game.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: comparison-${{ matrix.mc }}
           path: |
             benchdata/*-game.log
-            benchdata/*-voice.log
-            benchdata/replay.json
           if-no-files-found: warn
