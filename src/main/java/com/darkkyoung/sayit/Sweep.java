@@ -55,7 +55,10 @@ final class Sweep {
     boolean step(long deadline) {
         long start=System.nanoTime();
         int before=removed;
-        boolean done=advance(deadline);
+        boolean done;
+        try(var batch=DropScope.batch(level,drops&&voice)){
+            done=advance(deadline);
+        }
         long elapsed=System.nanoTime()-start;
         if(removed>before){
             if(elapsed>=3_000_000L) cap=Math.max(drops?32:256,cap/2);
