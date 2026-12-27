@@ -65,13 +65,21 @@ public final class SayItClient implements ClientModInitializer {
             else infoHud.stop();
             voiceHud.running=running;
             hold=state.startsWith("running-hold")||state.startsWith("resume-hold");
-            if(relocating){voiceHud.clearGuide();mic.pause(true);}
-            else if(state.equals("welcome")){
+            boolean restartWelcome=state.startsWith("restart-welcome/");
+            if(relocating || restartWelcome){voiceHud.clearGuide();mic.pause(true);}
+            if(restartWelcome){
+                // Keep the expensive prepared decoder and existing microphone worker paused.
+                // A deliberate new start will activate the selected dictionary again.
+                if(mic.mode()!=Microphone.Mode.LIVE && mic.mode()!=Microphone.Mode.PREPARE && !mic.preparationFailed())
+                    prewarmRequested=true;
+                if(mic.mode()==Microphone.Mode.LIVE)mic.mute(false);
+                relocationMuted=false;
+            }else if(state.equals("welcome")){
                 // First welcome starts loading immediately on the next world tick.
                 // Returning to setup releases a live microphone and rebuilds the warm model.
                 if(mic.mode()!=Microphone.Mode.PREPARE){mic.stop();prewarmRequested=true;}
             }
-            pendingScreen=state.equals("welcome")?state:null;
+            pendingScreen=state.equals("welcome")||restartWelcome?state:null;
             if(state.startsWith("countdown") || running || relocating) {
                 if(ctx.client().gui.screen() instanceof ChallengeScreen) ctx.client().gui.setScreen(null);
             }
@@ -113,8 +121,11 @@ public final class SayItClient implements ClientModInitializer {
                 prewarmRequested=false;
                 if(!running&&!relocating)prepareVoice();
             }
-            if(pendingScreen!=null && (game.gui.screen()==null || game.gui.screen() instanceof ChallengeScreen)){
-                game.gui.setScreen(new ChallengeScreen(pendingScreen,this::session,
+            if(pendingScreen!=null && (game.gui.screen()==null || game.gui.screen() instanceof ChallengeScreen
+                    || (pendingScreen.startsWith("restart-welcome/") && game.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen))){
+                String screenState=pendingScreen.startsWith("restart-welcome/")
+                    ?"menu/WELCOME/"+pendingScreen.substring("restart-welcome/".length()):pendingScreen;
+                game.gui.setScreen(new ChallengeScreen(screenState,this::session,
                         toggle.getTranslatedKeyMessage().getString(),push.getTranslatedKeyMessage().getString(),
                         mic::prepared,mic::preparationFailed,mic::preparationStatus));
                 pendingScreen=null;

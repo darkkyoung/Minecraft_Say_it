@@ -45,7 +45,7 @@ final class LiveShortDecision {
     /** Exact independent confirmation or conservative abstention; never fuzzy-match a second model. */
     static String select(String raw,String partial,boolean matched,double confidence,
                          ShortLabDecision.Reading narrow,String second,boolean independentAvailable) {
-        if(matched && raw.strip().equals("흑")) return "흙";
+        if(matched && soil(raw)) return "흙";
         String broad=VoiceLabDecision.canonical(raw.strip());
         String other=VoiceLabDecision.canonical(narrow.word().strip());
         String independent=VoiceLabDecision.canonical(second.strip());
@@ -88,12 +88,26 @@ final class LiveShortDecision {
         return matched?raw:"";
     }
 
-    // A second view is a last resort only when BOTH Vosk readings are weak.
-    // It is restricted to the four repeatedly reported failure words.
+    static boolean soil(String text){return VoiceLabDecision.canonical(text.strip()).equals("흙");}
+
+    // A clipped, very short utterance can be inspected only for dirt. Ordinary
+    // deletion and the spoken restart command still require the original gate.
+    static boolean quietSoil(int voiceMs,int strongMs,int spanMs){
+        return voiceMs>=30 && strongMs>=20 && spanMs<=650;
+    }
+    static String selectQuietSoil(String raw,ShortLabDecision.Reading narrow,String second,boolean independentAvailable){
+        return independentAvailable && soil(second)
+            && (soil(raw) || (soil(narrow.word()) && narrow.confidence()>=.60))?"흙":"";
+    }
+    static boolean sameShort(String first,String second){
+        return VoiceLabDecision.canonical(first.strip()).equals(VoiceLabDecision.canonical(second.strip()));
+    }
+    // A second view is a last resort when BOTH Vosk readings are weak.
+    // It now also covers the difficult isolated dirt pronunciation.
     static boolean weakRecoveryCandidate(String raw,double broadConfidence,ShortLabDecision.Reading narrow,String second) {
         return (raw.isBlank() || raw.strip().matches("[가-힣]{1,3}"))
                 && broadConfidence<.65 && narrow.confidence()<.60
-                && Set.of("돌","물","문","눈").contains(second.strip());
+                && Set.of("돌","물","문","눈","흙").contains(VoiceLabDecision.canonical(second.strip()));
     }
 
     static boolean repeatedShortVeto(String raw,ShortLabDecision.Reading narrow,String second) {

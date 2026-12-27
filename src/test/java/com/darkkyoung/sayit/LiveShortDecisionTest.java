@@ -77,6 +77,25 @@ class LiveShortDecisionTest {
         assertEquals("흙",LiveShortDecision.select("흑","",true,.12,heard("국",.95),"",false));
     }
 
+    @Test void isolatedSoilRecoveryRequiresSupportedPronunciation() {
+        assertTrue(LiveShortDecision.soil("흑"));
+        assertTrue(LiveShortDecision.sameShort("흑","흙"));
+        assertFalse(LiveShortDecision.sameShort("흙","국"));
+        assertFalse(LiveShortDecision.soil("흑요석"));
+        assertEquals("흙",LiveShortDecision.select("흙","",true,.11,heard("국",.99),"",false));
+        assertTrue(LiveShortDecision.weakRecoveryCandidate("",0,heard("",0),"흑"));
+        assertFalse(LiveShortDecision.weakRecoveryCandidate("문",.99,heard("문",.99),"흙"));
+        assertTrue(LiveShortDecision.quietSoil(30,20,90));
+        assertFalse(LiveShortDecision.quietSoil(20,20,30));
+        assertFalse(LiveShortDecision.quietSoil(40,20,651));
+        assertEquals("흙",LiveShortDecision.selectQuietSoil("흑",heard("",0),"흙",true));
+        assertEquals("흙",LiveShortDecision.selectQuietSoil("",heard("흙",.8),"흑",true));
+        assertEquals("",LiveShortDecision.selectQuietSoil("흑",heard("흙",1),"",false));
+        assertEquals("",LiveShortDecision.selectQuietSoil("흑",heard("흙",1),"돌",true));
+        assertEquals("",LiveShortDecision.selectQuietSoil("",heard("돌",1),"흑",true));
+        assertEquals("",LiveShortDecision.selectQuietSoil("재시작",heard("재시작",1),"재시작",true));
+    }
+
     @Test void fasterEndpointOnlyForShortKnownPartial() {
         var endpoint=new SpeechEndpoint();
         for(int i=0;i<10;i++)endpoint.update(.25f,10);

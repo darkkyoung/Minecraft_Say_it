@@ -182,8 +182,8 @@ final class ChallengeScreen extends Screen {
             line(g,112,"현재 위치 기준 5,000~20,000블록 이동",WHITE);
             line(g,125,"안전한 지면을 찾아 개인 스폰포인트 변경",WHITE);
             line(g,138,"기존 월드와 건축물은 유지됩니다.",WHITE);
-            line(g,153,draft.clearInventory?"소지품·장비 초기화":"소지품·장비 유지",draft.clearInventory?0xffff9379:MINT);
-            line(g,166,draft.resetTime?"월드 시간 초기화 (모든 플레이어에 적용)":"월드 시간 유지",draft.resetTime?0xffff9379:MINT);
+            line(g,153,"이동 후 시작 화면으로 돌아갑니다.",MINT);
+            line(g,166,"인벤토리·시간은 다시 시작할 때 설정합니다.",WHITE);
         } else if(page==6){
             line(g,100,draft.stage==Session.Stage.RELOCATING?"새로운 시작 위치 탐색 중":"안전한 리스폰 위치 탐색 중",MINT);
             line(g,116,"위치가 확정될 때까지 음성 삭제를 중지합니다.",WHITE);

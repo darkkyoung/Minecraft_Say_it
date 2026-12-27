@@ -46,6 +46,7 @@ final class Session {
         stage=Stage.RUNNING; return true;
     }
     boolean beginRestart(){ if(!running()) return false; stage=Stage.RELOCATING; remaining=60; return true; }
+    void finishRestart(){stage=Stage.WELCOME;remaining=0;}
     void resume(){stage=Stage.RUNNING;remaining=0;}
     void reset() { stage=Stage.WELCOME; remaining=0; anchor=null; }
 }

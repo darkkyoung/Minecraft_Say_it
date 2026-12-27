@@ -211,7 +211,7 @@ public final class SayIt implements ModInitializer {
     private void runState(ServerPlayer p,Session s,boolean fresh){
         state(p,(fresh?"running-":"resume-")+(s.hold?"hold":"always")+"/"+s.target);
     }
-    private void beginGame(ServerPlayer p,Session s,boolean restart){
+    private void beginGame(ServerPlayer p,Session s){
         p.closeContainer();
         if(s.clearInventory){
             p.getInventory().clearContent();
@@ -225,7 +225,7 @@ public final class SayIt implements ModInitializer {
         p.setGameMode(GameType.SURVIVAL);
         s.anchor=SafeSpawn.anchor(p);
         runState(p,s,true);
-        title(p,restart?"§a§l재시작!":"§a§l시작!");
+        title(p,"§a§l시작!");
     }
     private void offerRestart(ServerPlayer p,Session s){
         if(!s.running())return;
@@ -338,9 +338,15 @@ public final class SayIt implements ModInitializer {
             p.setDeltaMovement(0,0,0);p.resetFallDistance();
             SafeSpawn.setSpawn(p,level,at);
             LOG.debug("Safe {} landing: player={}, spawn={}",move.restart?"restart":"respawn",p.blockPosition(),at);
-            closeMove(p.getUUID());s.resume();s.anchor=SafeSpawn.anchor(p);
-            if(move.restart) beginGame(p,s,true);
-            else {runState(p,s,false);tell(p,"§a안전한 위치로 리스폰했습니다.");}
+            closeMove(p.getUUID());s.anchor=SafeSpawn.anchor(p);
+            if(move.restart){
+                // Relocation is not confirmation of a new challenge. Preserve the selected
+                // options and new personal spawn, but do not reset items/time or activate deletion.
+                s.finishRestart();
+                restoreMode(p);
+                state(p,"restart-welcome/"+menuOptions(s));
+                tell(p,"§a새 스폰포인트 설정 완료 · 시작 화면에서 새 도전을 시작하세요.");
+            }else {s.resume();runState(p,s,false);tell(p,"§a안전한 위치로 리스폰했습니다.");}
         }catch(RuntimeException ex){
             LOG.warn("Safe position search failed",ex);
             failMove(p,s,"안전한 위치 탐색에 실패했습니다. 기존 도전을 계속합니다.");
@@ -355,7 +361,7 @@ public final class SayIt implements ModInitializer {
             }
             if(s.stage!=Session.Stage.COUNTDOWN) continue;
             if(!allowed(p)){restoreMode(p);s.reset();state(p,"welcome");continue;}
-            if(s.tick()) beginGame(p,s,false);
+            if(s.tick()) beginGame(p,s);
             else if(s.remaining%20==0) title(p,"§e§l"+(s.remaining/20));
         }
         tickMove(server);
@@ -403,6 +409,9 @@ public final class SayIt implements ModInitializer {
     private static void state(ServerPlayer p,String value) {
         if(ServerPlayNetworking.canSend(p,SessionState.TYPE)) ServerPlayNetworking.send(p,new SessionState(value));
     }
+    private static String menuOptions(Session s){
+        return s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory+"/"+s.resetTime;
+    }
     private void action(ServerPlayer p,String key) {
         if(!allowed(p)) {tell(p,"월드 소유자 또는 게임 관리자만 사용할 수 있습니다.");return;}
         if(!ServerPlayNetworking.canSend(p,SessionState.TYPE)) {tell(p,"Say It! 모드를 동일 버전으로 업데이트하세요.");return;}
@@ -411,7 +420,7 @@ public final class SayIt implements ModInitializer {
         if(key.startsWith("restart-no-")){answerRestart(p,s,key.substring("restart-no-".length()),false);return;}
         switch(key){
             case "restart-prompt" -> offerRestart(p,s);
-            case "menu" -> state(p,"menu/"+s.stage+"/"+s.size+"/"+s.target+"/"+s.hold+"/"+s.drops+"/"+s.protect+"/"+s.clearInventory+"/"+s.resetTime);
+            case "menu" -> state(p,"menu/"+s.stage+"/"+menuOptions(s));
             case "setup" -> {if(s.stage==Session.Stage.WELCOME){s.stage=Session.Stage.SETUP;}}
             case "cancel" -> {
                 if(s.stage==Session.Stage.RELOCATING) failMove(p,s,"재시작을 취소했습니다.");
