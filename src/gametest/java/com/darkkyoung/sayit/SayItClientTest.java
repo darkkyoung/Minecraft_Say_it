@@ -140,6 +140,12 @@ public class SayItClientTest implements FabricClientGameTest {
         });
         context.clickScreenButton("취소");context.waitFor(c->c.gui.screen()==null);
     }
+    private static void assertEffect(net.minecraft.server.level.ServerPlayer p,
+                                     net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect,int amplifier){
+        var instance=p.getEffect(effect);
+        if(instance==null || instance.getAmplifier()!=amplifier || instance.getDuration()!=-1)
+            throw new AssertionError("Incorrect test effect: "+effect+" expected amplifier "+amplifier+" actual="+instance);
+    }
     public void runTest(ClientGameTestContext context) {
         try (var icon=SayItClientTest.class.getResourceAsStream("/assets/sayit/textures/gui/sprites/hud_move.png")) {
             if(icon==null || javax.imageio.ImageIO.read(icon)==null)
@@ -147,9 +153,47 @@ public class SayItClientTest implements FabricClientGameTest {
         } catch(java.io.IOException e) {
             throw new AssertionError("HUD shortcut icon cannot be read",e);
         }
+        // Observe the actual Fabric command-registration callbacks, which
+        // expose the dispatchers directly in both supported game versions.
+        var clientRegistered=new java.util.concurrent.atomic.AtomicBoolean();
+        var serverRegistered=new java.util.concurrent.atomic.AtomicBoolean();
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->
+            clientRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null)));
+        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher,access,environment)->
+            serverRegistered.set(TestEffects.PRESETS.stream().allMatch(preset->dispatcher.findNode(List.of("test",preset))!=null)));
         try (var world=context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             context.waitFor(mc->mc.gui.screen() instanceof ChallengeScreen);
+            context.waitFor(mc->clientRegistered.get()&&serverRegistered.get());
+            // Exercise every preset's server request and inspect actual
+            // Minecraft effect instances rather than only the selected options.
+            for(String preset:TestEffects.PRESETS){
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    p.removeAllEffects();
+                    p.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.NIGHT_VISION,-1,0));
+                });
+                context.runOnClient(mc->ClientPlayNetworking.send(new Request("!test-"+preset)));
+                context.waitTicks(8);
+                world.getServer().runOnServer(server->{
+                    var p=server.getPlayerList().getPlayers().getFirst();
+                    var m=net.minecraft.world.effect.MobEffects.HASTE;
+                    var c=List.of(net.minecraft.world.effect.MobEffects.STRENGTH,
+                        net.minecraft.world.effect.MobEffects.RESISTANCE,net.minecraft.world.effect.MobEffects.REGENERATION);
+                    var e=List.of(net.minecraft.world.effect.MobEffects.SPEED,
+                        net.minecraft.world.effect.MobEffects.DOLPHINS_GRACE,net.minecraft.world.effect.MobEffects.JUMP_BOOST);
+                    boolean mining=preset.equals("mining")||preset.equals("all");
+                    boolean combat=preset.equals("combat")||preset.equals("all");
+                    boolean explore=preset.equals("explore")||preset.equals("all");
+                    if(mining)assertEffect(p,m,255);else if(p.hasEffect(m))throw new AssertionError("Unexpected mining effect");
+                    for(var effect:c)if(combat)assertEffect(p,effect,255);else if(p.hasEffect(effect))throw new AssertionError("Unexpected combat effect");
+                    for(var effect:e)if(explore)assertEffect(p,effect,4);else if(p.hasEffect(effect))throw new AssertionError("Unexpected explore effect");
+                    assertEffect(p,net.minecraft.world.effect.MobEffects.NIGHT_VISION,0);
+                });
+            }
+            world.getServer().runOnServer(server->server.getPlayerList().getPlayers().getFirst().removeAllEffects());
+            System.out.println("SayIt test presets passed");
             // Test readiness gating in the actual screen without downloading a model in CI.
             context.runOnClient(mc->{
                 var welcome=mc.gui.screen();
