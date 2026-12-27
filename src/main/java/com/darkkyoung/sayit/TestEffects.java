@@ -62,8 +62,10 @@ final class TestEffects {
     }
 
     private static void set(ServerPlayer player,Holder<MobEffect> effect,int amplifier,boolean off){
-        // Replace or remove only this effect type. Other vanilla effects are untouched.
-        player.removeEffect(effect);
-        if(!off)player.addEffect(new MobEffectInstance(effect,INFINITE,amplifier,false,false,true));
+        // The vanilla force-replace path updates the instance, attribute modifiers,
+        // and client packet together, without a separate removal packet or a hidden
+        // previous effect. This also handles a lower level after a higher one.
+        if(off)player.removeEffect(effect);
+        else player.forceAddEffect(new MobEffectInstance(effect,INFINITE,amplifier,false,false,true),null);
     }
 }
