@@ -32,7 +32,8 @@ final class ShortLabDecision {
             String token=word.get("word").getAsString();
             double confidence=word.get("conf").getAsDouble();
             if(!Double.isFinite(confidence)||confidence<0||confidence>1)return new Reading(text,0,false);
-            return new Reading(text,confidence,text.equals(token)&&TARGETS.contains(text)&&confidence>=.80);
+            String canonical=VoiceLabDecision.canonical(text);
+            return new Reading(canonical,confidence,text.equals(token)&&TARGETS.contains(canonical)&&confidence>=.80);
         }catch(RuntimeException ex){return new Reading("",0,false);}
     }
 }

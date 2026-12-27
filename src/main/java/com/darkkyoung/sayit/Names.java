@@ -84,15 +84,11 @@ final class Names {
                 if(KOREAN.matcher(token).matches() && !NON_KEYWORDS.contains(token) && !ENDINGS.contains(token)
                     && (token.length()>=2 || token.equals(key) || FAMILIES.contains(token))) spoken.add(token);
             }
-            // Every contiguous two-or-more-syllable fragment, including across spaces.
-            // Single syllables are limited to real standalone names or explicit families.
-            for(int i=0;i<key.length();i++) for(int j=i+2;j<=key.length();j++){
-                String fragment=key.substring(i,j);
-                if(!KOREAN.matcher(fragment).matches() || NON_KEYWORDS.contains(fragment) || ENDINGS.contains(fragment)) continue;
-                targets.computeIfAbsent(fragment,k->new TreeSet<>()).add(id);
-            }
         }
+        // Only official complete names, complete localized word tokens and explicit
+        // gameplay families may select a target. Never index arbitrary substrings.
         spoken.addAll(FAMILIES);
+        spoken.add("심층"); // established material shorthand, presented as 심층암
         if(namesById.keySet().stream().anyMatch(id->id.startsWith(ITEM))) spoken.add("검");
         // Known standalone one-syllable labels and aliases also select all names containing them.
         for(String key:spoken) {
@@ -106,36 +102,23 @@ final class Names {
             if(noTargetKey(key)) return;
             if(key.equals("심층") || key.equals("심층암"))
                 ids.removeIf(Names::isDeepslateOre);
-            String label=labels.getOrDefault(key,key);
+            String label=labels.getOrDefault(key,key.equals("심층")?"심층암":key);
             if(!ids.isEmpty() && validLabel(label)) entries.put(key,new Match(label,List.copyOf(ids)));
         });
         // Preserve the old explicit stone alias if no localized name actually contains it.
         if(!entries.containsKey("돌블록") && namesById.containsKey("minecraft:stone")){
-            entries.put("돌블록",new Match("돌 블록",List.of("minecraft:stone")));
+            entries.put("돌블록",new Match("돌",List.of("minecraft:stone")));
             spoken.add("돌블록");
         }
-        // Short Korean words often have identical audible final consonants (흙/흑, 잎/입).
-        // Expand pronunciation spellings only for real standalone names and explicit families.
-        // Exact official names and existing fragments always win over approximate spellings.
-        var pronunciation=new TreeMap<String,List<Match>>();
-        for(String key:spoken){
-            if(key.length()>3 || (!byName.containsKey(key) && !FAMILIES.contains(key))) continue;
-            var original=entries.get(key);
-            if(original==null) continue;
-            for(String alias:pronunciationVariants(key)){
-                if(entries.containsKey(alias) || NON_KEYWORDS.contains(alias) || ENDINGS.contains(alias)
-                    || noTargetKey(alias)) continue;
-                pronunciation.computeIfAbsent(alias,k->new ArrayList<>()).add(original);
+        // These exact pronunciations are known homophones; reuse the canonical
+        // match (including its name and IDs), never emit the decoder spelling.
+        for(var alias:Map.of("흑","흙","입","잎","꼿","꽃").entrySet()){
+            var original=entries.get(alias.getValue());
+            if(original!=null && !entries.containsKey(alias.getKey())){
+                entries.put(alias.getKey(),original);
+                spoken.add(alias.getKey());
             }
         }
-        pronunciation.forEach((alias,candidates)->{
-            var ids=new TreeSet<String>();
-            candidates.forEach(m->ids.addAll(m.ids()));
-            // Ambiguous sound selects the union instead of arbitrarily losing a target.
-            // Show the admitted pronunciation, not a guessed canonical spelling.
-            entries.put(alias,new Match(alias,List.copyOf(ids)));
-            spoken.add(alias);
-        });
         spoken.retainAll(entries.keySet());
         grammar=Collections.unmodifiableSet(spoken);
         var extra=new TreeSet<>(entries.keySet()); extra.removeAll(spoken);
@@ -147,36 +130,6 @@ final class Names {
             index.computeIfAbsent(key.charAt(0),k->new ArrayList<>()).add(new Keyword(key,null));
         index.values().forEach(list->list.sort(Comparator.comparingInt((Keyword k)->k.key.length()).reversed()));
         keywords=index;
-    }
-
-    // Unicode Hangul jongseong indexes grouped by approximate syllable-final sound.
-    // Only the final syllable is changed; this is not general fuzzy edit distance.
-    private static List<String> pronunciationVariants(String key) {
-        int syllable=key.charAt(key.length()-1)-0xAC00;
-        if(syllable<0 || syllable>=11172) return List.of();
-        int tail=syllable%28;
-        if(tail==0) return List.of();
-        int[][] groups={
-            {1,2,3,9,24},       // ㄱ, ㄲ, ㄳ, ㄺ, ㅋ
-            {4,5,6},            // ㄴ, ㄵ, ㄶ
-            {7,19,20,22,23,25,27}, // ㄷ, ㅅ, ㅆ, ㅈ, ㅊ, ㅌ, ㅎ
-            {8,11,12,13,15},    // ㄹ, ㄼ, ㄽ, ㄾ, ㅀ
-            {16,10},           // ㅁ, ㄻ
-            {17,14,18,26},     // ㅂ, ㄿ, ㅄ, ㅍ
-            {21}               // ㅇ
-        };
-        var aliases=new ArrayList<String>();
-        for(int[] group:groups){
-            if(java.util.Arrays.stream(group).noneMatch(x->x==tail)) continue;
-            // Single syllables get all similar spellings; longer keys only the usual
-            // neutralized final to avoid an unnecessarily large recognition grammar.
-            for(int i=0;i<(key.length()==1?group.length:1);i++){
-                int variant=group[i];
-                if(variant!=tail) aliases.add(key.substring(0,key.length()-1)+(char)(0xAC00+syllable-tail+variant));
-            }
-            break;
-        }
-        return aliases;
     }
 
     private static boolean isDeepslateOre(String id) {
@@ -198,6 +151,11 @@ final class Names {
         };
     }
 
+    static boolean restartWord(String text) {
+        // Exactly the finalized command, including Vosk's split-token spelling.
+        return text.strip().matches("재\\s*시\\s*작");
+    }
+
     List<Match> voice(String json) {
         initializeVoice();
         var words=new ArrayList<String>();
@@ -206,7 +164,9 @@ final class Names {
             // A partial result has no text field and never causes permanent deletion.
             var obj=JsonParser.parseString(json).getAsJsonObject();
             if(!obj.has("text")) return List.of();
-            var matcher=TOKEN.matcher(Normalizer.normalize(obj.get("text").getAsString(),Normalizer.Form.NFC));
+            String text=Normalizer.normalize(obj.get("text").getAsString(),Normalizer.Form.NFC);
+            if(restartWord(text)) return List.of();
+            var matcher=TOKEN.matcher(text);
             while(matcher.find()) words.add(matcher.group());
         } catch(RuntimeException invalid) { return List.of(); }
 

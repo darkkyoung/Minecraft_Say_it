@@ -29,7 +29,7 @@ final class InfoHud {
         try{pose.translate(box.x(),box.y());pose.scale(box.scale());
             String text=value(mc,i,preview);int w=Math.min(HudOptions.ITEM_W,mc.font.width(text)+8);
             while(text.length()>1 && mc.font.width(text)>HudOptions.ITEM_W-8)text=text.substring(0,text.length()-1);
-            g.fill(0,0,w,12,0xA0101C24);g.text(mc.font,text,4,2,0xffeafaf5,true);
+            g.fill(0,0,w,12,options.background(i,0xA0101C24));g.text(mc.font,text,4,2,options.foreground(i,0xffeafaf5),true);
         }finally{pose.popMatrix();}
     }
     void render(GuiGraphicsExtractor g){

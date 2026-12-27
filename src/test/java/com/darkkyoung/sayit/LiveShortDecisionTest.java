@@ -73,7 +73,8 @@ class LiveShortDecisionTest {
         assertEquals("",LiveShortDecision.selectBriefFragment("마법",true,heard("몸",.9),"몸",true));
         assertEquals("",LiveShortDecision.selectBriefFragment("의회",true,heard("눈",.9),"물",true));
         assertEquals("마법",LiveShortDecision.selectBriefFragment("마법",true,heard("문",.9),"마법",true));
-        assertEquals("흑",LiveShortDecision.select("흑","흑",true,.99,heard("흙",.99),"흙",true));
+        assertEquals("흙",LiveShortDecision.select("흑","흑",true,.99,heard("흙",.99),"흙",true));
+        assertEquals("흙",LiveShortDecision.select("흑","",true,.12,heard("국",.95),"",false));
     }
 
     @Test void fasterEndpointOnlyForShortKnownPartial() {

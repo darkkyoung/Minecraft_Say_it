@@ -227,6 +227,8 @@ public final class SayItClient implements ClientModInitializer {
         if(mic.mode()==Microphone.Mode.PREPARE || mic.mode()==Microphone.Mode.LIVE)return;
         Names grammar=names(Session.Target.BOTH);
         if(grammar==null){mic.dictionaryFailure();return;}
+        mic.onRestart(()->{if(running&&!relocating&&ClientPlayNetworking.canSend(Request.TYPE))
+            ClientPlayNetworking.send(new Request("!restart-prompt"));});
         mic.prepareLive(voiceConfig(),grammar,wantAssist,Minecraft.getInstance()::execute,this::submitVoice);
     }
     private void activatePrepared(){

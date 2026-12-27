@@ -22,11 +22,11 @@ final class VoiceHud {
 
     private void slot(GuiGraphicsExtractor g,Minecraft mc,int x,int y){
         boolean off=mic.mode()!=Microphone.Mode.LIVE || mic.muted();
-        int color=off?0xffb2b5bb:mic.paused()||!mic.ready()?0xffffbd60:0xff79ffcc;
+        int color=options.foreground(HudOptions.MIC,off?0xffb2b5bb:mic.paused()||!mic.ready()?0xffffbd60:0xff79ffcc);
         g.fill(x,y,x+22,y+22,0xff111111);
         g.fill(x+1,y+1,x+21,y+21,0xffdedede);
         g.fill(x+1,y+1,x+20,y+20,0xff545454);
-        g.fill(x+3,y+3,x+20,y+20,0xff272930);
+        g.fill(x+3,y+3,x+20,y+20,options.background(HudOptions.MIC,0xff272930));
         g.fill(x+9,y+4,x+13,y+12,color);
         g.fill(x+8,y+5,x+14,y+11,color);
         g.fill(x+6,y+9,x+7,y+14,color);
@@ -53,6 +53,11 @@ final class VoiceHud {
         g.fill(x+1,y+1,x+20,y+20,0xff545454);
         g.fill(x+3,y+3,x+20,y+20,0xff272930);
         g.blit(GuiPipeline.TEXTURED,EDIT_ICON,x+3,y+3,0,0,16,16,16,16);
+        if(options.colors[HudOptions.EDIT]>=0){
+            int color=options.foreground(HudOptions.EDIT,0xffffffff);
+            g.fill(x+1,y+1,x+21,y+3,color);g.fill(x+1,y+19,x+21,y+21,color);
+            g.fill(x+1,y+3,x+3,y+19,color);g.fill(x+19,y+3,x+21,y+19,color);
+        }
         keyLabel(g,mc,editor,x,y);
     }
     VoiceHud(Microphone mic,HudOptions options){this.mic=mic;this.options=options;}
@@ -102,11 +107,11 @@ final class VoiceHud {
                 (int)Math.floor((mc.getWindow().getGuiScaledWidth()-box.x())/box.scale())-3,HudOptions.METER_W/2,14);
             if(!preview && (mic.mode()==Microphone.Mode.PREPARE || mic.muted() || (mic.mode()==Microphone.Mode.OFF && mic.error().isEmpty())))return;
             int count=48,y=14;
-            g.fill(0,y,HudOptions.METER_W,y+12,0xD0121215);
+            g.fill(0,y,HudOptions.METER_W,y+12,options.background(HudOptions.METER,0xD0121215));
             g.fill(1,y+1,HudOptions.METER_W-1,y+2,0xFF424247);
             int filled=preview?12:AudioMeter.bars(mic.level(),count);
             for(int i=0;i<count;i++){
-                int left=4+i*3;int color=i<filled?0xFFFFC34D:0xFF424248;
+                int left=4+i*3;int color=i<filled?options.foreground(HudOptions.METER,0xFFFFC34D):0xFF424248;
                 g.fill(left,y+3,left+2,y+9,color);
             }
             String raw=mic.transcript();
@@ -115,8 +120,8 @@ final class VoiceHud {
             if(!preview && raw.length()>0 && mic.mode()==Microphone.Mode.TEST)label=mic.testLabel()+" · "+label;
             while(label.length()>1 && mc.font.width(label)>viewport-24)label=label.substring(0,label.length()-1);
             int tw=mc.font.width(label),center=HudOptions.METER_W/2;
-            g.fill(center-tw/2-4,0,center+(tw+1)/2+4,12,0xA0121215);
-            g.text(mc.font,label,center-tw/2,2,mic.finalized()?0xFFFFC34D:mic.rejected()?0xFFFF7777:0xFFF2F2F2,true);
+            g.fill(center-tw/2-4,0,center+(tw+1)/2+4,12,options.background(HudOptions.METER,0xA0121215));
+            g.text(mc.font,label,center-tw/2,2,mic.rejected()?0xFFFF7777:options.foreground(HudOptions.METER,mic.finalized()?0xFFFFC34D:0xFFF2F2F2),true);
         }finally{pose.popMatrix();}
     }
     void render(GuiGraphicsExtractor g) {

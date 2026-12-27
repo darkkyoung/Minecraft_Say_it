@@ -135,7 +135,7 @@ class RulesTest {
         assertEquals(2,n.voice(result(0.98,"횃불")).getFirst().ids().size());
     }
 
-    @Test void allContainingNamesAndCompoundFragments() {
+    @Test void fullNamesWordTokensAndMaterialsWithoutArbitraryFragments() {
         var n=dictionary();
         n.add("minecraft:sandstone","사암");
         n.add("minecraft:smooth_sandstone","매끄러운 사암");
@@ -147,7 +147,12 @@ class RulesTest {
         n.add("minecraft:deepslate","심층암");
         n.add("minecraft:polished_deepslate","윤나는 심층암");
         n.add("minecraft:stage_fixture","3단계 시험 블록");
-        assertEquals(java.util.List.of("minecraft:stage_fixture"),n.voice(result(0.95,"단계")).getFirst().ids());
+        assertTrue(n.voice(result(0.95,"단계")).isEmpty());
+        n.add("minecraft:beacon","신호기");
+        assertTrue(n.voice(result(.99,"호기")).isEmpty());
+        assertFalse(n.words().contains("호기"));
+        assertTrue(n.fragments().isEmpty());
+        assertEquals("신호기",n.voice(result(.99,"신호기")).getFirst().label());
         assertEquals(4,n.voice(result(0.95,"사암")).getFirst().ids().size());
         assertEquals(3,n.voice(result(0.95,"테라코타")).getFirst().ids().size());
         var stone=java.util.List.of("minecraft:deepslate","minecraft:polished_deepslate");
@@ -217,7 +222,7 @@ class RulesTest {
         var dirt=java.util.List.of("minecraft:coarse_dirt","minecraft:dirt");
         for(String spelling:java.util.List.of("흙","흑","흑이","흙이","흑 뭐야","여기 흑이 있네")){
             var matches=n.voice("{\"text\":\""+spelling+"\"}");
-            assertEquals(java.util.List.of(new Names.Match(spelling.contains("흑")?"흑":"흙",dirt)),matches);
+            assertEquals(java.util.List.of(new Names.Match("흙",dirt)),matches);
         }
         assertTrue(n.words().contains("흑"));
         assertEquals("",n.text("흑"));
@@ -229,6 +234,17 @@ class RulesTest {
         // Exact standalone names retain priority over a pronunciation alias.
         n.add("minecraft:exact_fixture","흑");
         assertEquals(java.util.List.of("minecraft:exact_fixture","minecraft:obsidian"),n.voice(result(0.99,"흑")).getFirst().ids());
+    }
+
+    @Test void voiceRestartIsAnExactFinalCommandNotADeletionTarget(){
+        var n=dictionary();
+        for(String phrase:java.util.List.of("재시작","재 시작","재 시 작")){
+            assertTrue(Names.restartWord(phrase));
+            assertTrue(n.voice(result(.99,phrase)).isEmpty());
+        }
+        for(String phrase:java.util.List.of("재시작할까","재시작하지마","이제 재시작","시작","재시작 돌","재시작이"))
+            assertFalse(Names.restartWord(phrase),phrase);
+        assertTrue(n.voice("{\"partial\":\"재시작\"}").isEmpty());
     }
 
     @Test void shortSpeechCanFinalizeEvenWithoutPartialText() {

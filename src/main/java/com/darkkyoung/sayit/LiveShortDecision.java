@@ -45,6 +45,7 @@ final class LiveShortDecision {
     /** Exact independent confirmation or conservative abstention; never fuzzy-match a second model. */
     static String select(String raw,String partial,boolean matched,double confidence,
                          ShortLabDecision.Reading narrow,String second,boolean independentAvailable) {
+        if(matched && raw.strip().equals("흑")) return "흙";
         String broad=VoiceLabDecision.canonical(raw.strip());
         String other=VoiceLabDecision.canonical(narrow.word().strip());
         String independent=VoiceLabDecision.canonical(second.strip());
