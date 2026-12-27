@@ -73,7 +73,7 @@ public final class PerfGameTest implements FabricClientGameTest {
             }
             PerfCapture.configure();
             var mic=microphone();
-            HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("sayit-gametest","perf"),(g,t)->{var s=sample;if(s!=null)s.frame();});
+            HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("sayit-gametest","perf"),(g)->{var s=sample;if(s!=null)s.frame();});
             ServerTickEvents.START_SERVER_TICK.register(server->{tickSample=sample;tickAt=System.nanoTime();});
             ServerTickEvents.END_SERVER_TICK.register(server->{if(tickSample!=null&&tickSample==sample)tickSample.tick(System.nanoTime()-tickAt);});
             SayItClient.guideObserver=result->{var s=sample;if(s!=null){s.guides.incrementAndGet();s.firstGuide.compareAndSet(0,System.nanoTime());}};
@@ -92,7 +92,7 @@ public final class PerfGameTest implements FabricClientGameTest {
                 ctx.waitFor(mc->mc.gui.screen()==null);
                 System.out.println("PERF_MIC ready="+mic.ready()+" hybrid="+hybrid(mic)+" mode="+mic.mode()+" error="+mic.error()+" capture_reads="+PerfCapture.reads.get());
                 world.getServer().runOnServer(server->{
-                    var p=server.getPlayerList().getPlayers().getFirst();p.setInvulnerable(true);
+                    var p=server.getPlayerList().getPlayers().getFirst();p.getAbilities().invulnerable=true;
                     if(p.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)throw new AssertionError("Game did not start");
                 });
                 ctx.waitTicks(60);
