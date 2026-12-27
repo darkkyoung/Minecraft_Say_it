@@ -8,6 +8,7 @@ final class Session {
         boolean blocks(){return this!=ITEMS;}
         boolean items(){return this!=BLOCKS;}
     }
+    final RequestBudget eraseBudget=new RequestBudget(12,4);
     Target target=Target.BOTH;
     Stage stage=Stage.WELCOME;
     int size=16, remaining;

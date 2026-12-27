@@ -932,6 +932,42 @@ public class SayItClientTest implements FabricClientGameTest {
             }
             if(recovered.get()==null) throw new AssertionError("Unsafe spawn was not recovered");
             System.out.println("SayIt safe restart and respawn passed");
+            // Send a burst through the actual client network. Requests are deliberately
+            // invalid targets so they stress admission without deleting unrelated terrain.
+            context.runOnClient(mc->{
+                for(int i=0;i<64;i++) ClientPlayNetworking.send(new VoiceRequest(List.of(
+                    new Names.Match("시험",List.of("minecraft:missing_block")))));
+            });
+            context.waitTicks(60); // refill the per-session token bucket
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,7));
+            });
+            context.waitFor(mc->mc.player.getInventory().getItem(0).getCount()==7);
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(
+                new Names.Match("철",List.of(Names.ITEM+"minecraft:iron_ingot"))))));
+            context.waitFor(mc->mc.player.getInventory().getItem(0).isEmpty());
+            // A stopped countdown must not later start a new challenge.
+            context.runOnClient(mc->{
+                for(String key:List.of("stop","setup","clear-off","time-off","confirm","stop"))
+                    ClientPlayNetworking.send(new Request("!"+key));
+            });
+            context.waitTicks(75);
+            context.waitForScreen(ChallengeScreen.class);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayers().getFirst();
+                if(p.gameMode.getGameModeForPlayer()==GameType.ADVENTURE)
+                    throw new AssertionError("Countdown cancellation left adventure mode");
+                p.getInventory().setItem(0,new ItemStack(Items.IRON_INGOT,3));
+            });
+            context.runOnClient(mc->ClientPlayNetworking.send(new VoiceRequest(List.of(
+                new Names.Match("철",List.of(Names.ITEM+"minecraft:iron_ingot"))))));
+            context.waitTicks(8);
+            world.getServer().runOnServer(server->{
+                if(server.getPlayerList().getPlayers().getFirst().getInventory().getItem(0).getCount()!=3)
+                    throw new AssertionError("Stopped session accepted deletion");
+            });
+            System.out.println("SayIt burst recovery and countdown cancellation passed");
             System.out.println("SayIt Korean client roundtrip passed");
         }
     }
