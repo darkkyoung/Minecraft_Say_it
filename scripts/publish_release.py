@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from release_plan import BASE
+from manual_bundle import build as manual_bundle, write_sums as manual_sums
 from target import MC, VERSION, REPO
 
 def gh(*args, check=True):
@@ -65,6 +66,7 @@ def main():
     if not official and (not existing or existing["isDraft"] or existing["isPrerelease"]):
         raise RuntimeError("Publish the complete official version before adding compatibility targets.")
     packages = []
+    manuals = []
     for mc in targets:
         root = Path("release-targets") / f"package-{mc}"
         manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
@@ -83,13 +85,19 @@ def main():
             assert p.stat().st_size == payload["size"] and sha(p) == payload["sha256"], payload["name"]
         assert (root / "tag.txt").read_text().strip() == tag
         files = [root / n for n in names] + [sums(root, names)]
+        if official:
+            manuals.append(manual_bundle(root, Path("installer")))
+        else:
+            bundle = manual_bundle(root, root)
+            files += [bundle, manual_sums(root, [bundle])]
         packages.append((tag, f"Say It! {version} · Minecraft {mc}", root / "release-notes.md", files))
     if official:
         root = Path("installer")
         exe = root / "SayIt-Setup.exe"
         assert exe.stat().st_size > 1_000_000 and exe.open("rb").read(2) == b"MZ"
-        files = [exe, sums(root, [exe.name])]
+        files = [exe, sums(root, [exe.name]), *manuals, manual_sums(root, manuals)]
         links = "\n".join(f"- Minecraft Java {mc}: [모드 및 검증 정보](https://github.com/{REPO}/releases/tag/{pkg[0]})" for mc, pkg in zip(targets, packages))
+        manual_links = "\n".join(f"- [Minecraft {mc} 수동 설치 ZIP](https://github.com/{REPO}/releases/download/{primary}/{bundle.name})" for mc, bundle in zip(targets, manuals))
         notes = root / "notes.md"
         notes.write_text(f"""# Say It! v{version} — 정식 출시
 
@@ -103,6 +111,12 @@ def main():
 음성 인식은 로컬에서 처리합니다. V 마이크, U HUD 편집, /sayit 시작 설정 및 /sayit mic test를 지원합니다.
 기존 개발용 EXE는 정식 채널용 새 EXE로 교체하세요. 설치기 관리 월드는 그대로 유지됩니다.
 **음성 삭제는 영구적입니다. 새 월드에서 먼저 테스트하세요.** 멀티플레이는 서버와 클라이언트에 동일한 모드를 설치해야 합니다.
+
+## 수동 설치팩
+{manual_links}
+
+각 ZIP에는 Say It! JAR, Fabric API, Vosk 한국어 기본 모델, 설치 안내가 들어 있습니다. Fabric Loader는 [공식 설치기](https://fabricmc.net/use/installer/)에서 설치합니다.
+수동 설치 ZIP 무결성: MANUAL-SHA256SUMS.txt.
 
 ## 게임 버전별 배포
 {links}

@@ -1,0 +1,31 @@
+name: Say It v1.0.0 manual installation ZIPs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/manual-backfill.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: sayit-manual-backfill
+  cancel-in-progress: false
+jobs:
+  publish-manual:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: release-targets/
+          run-id: 52133977752
+          github-token: ${{ github.token }}
+      - name: Verify, add and re-download the two manual bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/backfill_manual.py

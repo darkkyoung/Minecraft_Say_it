@@ -3,6 +3,7 @@
 ## v1.0.0 — 공식 배포
 
 - **[Windows x64 통합 설치기 SayIt-Setup.exe](https://github.com/darkkyoung/Minecraft_Say_it/releases/tag/v1.0.0)** — 설치기 하나에서 Minecraft Java **26.4 / 26.4.1**을 선택합니다. 인터넷이 필요하며 순정 게임과 Java는 공식 Minecraft Launcher가 준비합니다.
+- **수동 설치 ZIP:** [Minecraft 26.4](https://github.com/darkkyoung/Minecraft_Say_it/releases/download/v1.0.0/SayIt-1.0.0-MC26.4-manual.zip) · [Minecraft 26.4.1](https://github.com/darkkyoung/Minecraft_Say_it/releases/download/v1.0.0/SayIt-1.0.0-MC26.4.1-manual.zip). 각 ZIP에는 정확한 버전의 Say It! JAR, Fabric API JAR, Vosk 한국어 모델 및 설치 안내가 포함됩니다. [Fabric Loader 설치기](https://fabricmc.net/use/installer/)는 별도입니다.
 - 0.x EXE 사용자는 **v1.0.0 설치기로 한 번 교체**하세요. 새 설치기는 검증된 정식 배포만 표시하며 이전 설치 기록과 월드를 유지합니다. 버전별 전용 인스턴스는 별개입니다.
 - 음성 삭제 드랍 최적화: 8,192개 금 블록 테스트에서 실제 아이템 수량을 유지하며 생성 엔티티 수를 8,192 → 886 (26.4), 1,110 (26.4.1)으로 줄였습니다. 300틱 만료 및 일반 아이템 보존 검증 완료.
 - 음성 인식은 PC 내부 처리입니다. 첫 월드에서 Hybrid 모델 약 239 MB를 별도 준비합니다. 음성 인식 오류가 발생할 수 있고 삭제는 영구적입니다. **새 월드에서 /sayit mic test로 먼저 확인하세요.**
